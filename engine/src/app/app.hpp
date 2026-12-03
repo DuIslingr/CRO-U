@@ -2019,7 +2019,8 @@ void answerWorldChoice(App& app, int pos, bool skip = false);
 void openItemWindow(App& app, int item);
 void showMessages(App& app, const std::vector<int>& ids);
 bool checkTriggers(App& app, bool instant = false);
-void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time, const cr::MotionBlend& blend, std::vector<cr::Mat4>& world);
+void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time,
+               const cr::MotionBlend& blend, std::vector<cr::Mat4>& world, float loopStart = -1.0f, float loopEnd = -1.0f);
 void animate(App& app, LoadedModel& lm, float dt);
 void animateModel(App& app, float dt);
 void placePlayer(App& app);

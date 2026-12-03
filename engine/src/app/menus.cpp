@@ -1632,6 +1632,11 @@ bool campUsable(const App& app, int item) {
     app.camp.messageFrames = text.empty() ? 0 : 90;
 }
 
+// The Camp runs at the game's 20 frames a second (campClock's steps); drawn between two, a move is shown the
+// part of its next step that has gone - the four-frame timing kept, no 20 Hz stepping at 60 / 120 Hz
+// (metastigma's fork, PR #12)
+float campSubFrame(const App& app) { return std::clamp(app.campClock * float(kFramesPerSecond), 0.0f, 1.0f); }
+
 // A page's windows (0 out .. 1 in). The windows' moves - ComUty_WinDispOn / Off - are linear over four frames
 // (Part 3 393.52-393.68 s, the face boards 180, 120, 60, 0 units short of their place a frame apart, fading in
 // with them). A page's windows come after the main page's have gone: CampMain 6 takes the main page's off, 7
@@ -1642,9 +1647,10 @@ bool campUsable(const App& app, int item) {
 // quarter in, half, three quarters, in. Back: the page's windows go first (campPageOutFrames)
 float campEase(const App& app) {
     const App::Camp& c = app.camp;
-    if (c.pageOut) return 1 - std::min(1.0f, float(c.pageOut - 1) / 4.0f);
+    const float sub = campSubFrame(app);
+    if (c.pageOut) return 1 - std::min(1.0f, (float(c.pageOut - 1) + sub) / 4.0f);
     const int on = c.page == App::Camp::Items ? 3 : c.page == App::Camp::Genes ? 4 : 0;
-    return std::clamp(float(c.anim - on) / 4.0f, 0.0f, 1.0f);
+    return std::clamp((float(c.anim - on) + sub) / 4.0f, 0.0f, 1.0f);
 }
 // Back from a page: the frame the main page's windows go on, counted from the page's going off - the Items
 // list's 0xf - 0x11 (WinDispOff, five frames' wait, done), Equip's 0x20 - 0x22 and Status's 0xd - 0xf the same,
@@ -1658,11 +1664,12 @@ int campPageOutFrames(const App& app) { return app.camp.page == App::Camp::Genes
 // out to the right over four frames, the Yes / No in from the right and the question's board up from below
 float campPhaseEase(const App& app, App::Camp::Phase ph) {
     const App::Camp& c = app.camp;
+    const float t = float(c.phaseT) + campSubFrame(app);
     const bool fromAsk = c.prevPhase == App::Camp::Ask || c.prevPhase == App::Camp::Result;
     const int offAt = fromAsk ? 1 : 0;
     const int onAt = c.prevPhase == App::Camp::Ask && c.phase == App::Camp::Result ? 1 : offAt + 1;
-    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp(float(c.phaseT - onAt) / 4.0f, 0.0f, 1.0f);
-    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp(float(c.phaseT - offAt) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp((t - float(onAt)) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp((t - float(offAt)) / 4.0f, 0.0f, 1.0f);
     return 0;
 }
 // Equip's windows between its states (__menuu_CampMainPrc 1): each goes off (ComUty_WinDispOff / MuScrList_DispOff:
@@ -1695,7 +1702,7 @@ EquipWins equipWins(const App& app) {
     using P = App::Camp::Phase;
     const App::Camp& c = app.camp;
     EquipWins w;
-    int t = c.phaseT;
+    float t = float(c.phaseT) + campSubFrame(app);
     auto shown = [](CampWin& x) { x.e = 1, x.dx = 0; };
     auto on = [&t](CampWin& x, int f, float from) {
         const float e = std::clamp(float(t - f) / 4.0f, 0.0f, 1.0f);
@@ -1755,7 +1762,7 @@ EquipWins equipWins(const App& app) {
         on(w.section, 0, -140), off(w.entries, 0, 480), on(w.list, 0, -480);
     } else settled(to);
     if (to == P::Slot && c.swapT < 100 && (t >= 100 || from == to)) { // L / R
-        t = c.swapT;
+        t = float(c.swapT) + campSubFrame(app);
         const float d = float(c.swapDir);
         w.swapOld = t < 5;
         if (w.swapOld) off(w.title, 0, -140), off(w.board, 0, 240 * d), off(w.slots, 0, 480 * d);
@@ -1804,7 +1811,10 @@ int campScrollKey(const App& app) {
 // The rows' offset now: 48 x the focus row, or on the way to it (MuScrList_Proc: eb6c0 steps d2a74 = 8 a
 // frame toward eb6c8; a jump - the ⬇ / ⬆ pills, SetListPosFromNo - sets both at once)
 float campScrollPx(const App& app) {
-    return app.camp.scrollKey == campScrollKey(app) ? app.camp.scroll : campui::kRowH * float(campFocus(app));
+    const App::Camp& c = app.camp;
+    const float target = campui::kRowH * float(campFocus(app));
+    if (c.scrollKey != campScrollKey(app)) return target;
+    return c.scroll + std::clamp(target - c.scroll, -8.0f, 8.0f) * campSubFrame(app); // (the next step's part: 8 a frame)
 }
 void stepCampScroll(App& app) {
     App::Camp& c = app.camp;
@@ -3416,11 +3426,11 @@ void drawCamp(App& app) {
     m.picture(81, 8, 4, (1 - leave) * (1 - exitOff)); // "Camp"
     // The main screen's pieces slide away on a page (CampMain 6), before the page's own come (campEase), and stay
     // away while the page's go on Back
-    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f : std::min(1.0f, float(c.anim) / 4.0f);
+    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f : std::min(1.0f, (float(c.anim) + campSubFrame(app)) / 4.0f);
     // (a window going off is still whole the frame after - ClrWin's state 5 starts its fade at 0xff0 - while its
     // place moves a quarter: Part 13 1171.84 s, the plates a quarter out at full strength, the clock whole three
     // frames)
-    const float outA = main ? out : c.pageOut ? 1.0f : std::clamp(float(c.anim - 1) / 4.0f, 0.0f, 1.0f);
+    const float outA = main ? out : c.pageOut ? 1.0f : std::clamp((float(c.anim - 1) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f);
     // The face boards (window 2): the main screen's and every member choice's (CampMainPrc 0's 3,
     // the Equip and Status pages keep them from the main screen); off once a member is chosen
     const float faceOut = main ? std::max(1 - ease, leave)
