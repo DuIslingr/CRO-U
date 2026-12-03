@@ -7030,6 +7030,34 @@ int runSelfTest(App& app) {
             SDL_Gamepad* keepPad = app.pad;
             app.pad = pad;
             padLive(app); // (a frame with nothing held)
+            { // The OS cursor: the pad in use hides it, the mouse brings it back, a finger's (or R3's) mouse doesn't
+                SDL_Event e{};
+                const auto stick = [&] {
+                    e = {}, e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, e.gaxis.which = SDL_GetGamepadID(pad);
+                    e.gaxis.axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER, e.gaxis.value = 20000;
+                    SDL_AppEvent(&app, &e);
+                };
+                const auto mouse = [&](SDL_MouseID which) {
+                    e = {}, e.type = SDL_EVENT_MOUSE_MOTION, e.motion.which = which, e.motion.x = 4, e.motion.y = 4;
+                    SDL_AppEvent(&app, &e);
+                };
+                stick();
+                const bool hid = app.gamepadCursorHidden;
+                mouse(SDL_TOUCH_MOUSEID);
+                const bool fingerKept = app.gamepadCursorHidden;
+                mouse(1);
+                const bool shown = !app.gamepadCursorHidden;
+                stick();
+                const bool hidAgain = app.gamepadCursorHidden;
+                mouse(1);
+                if (!hid) std::printf("controller: the cursor - no cursor to hide here (%s), skipped\n", SDL_GetError());
+                else if (!fingerKept || !shown || !hidAgain) {
+                    std::printf("controller: the cursor - the pad hides it %s, a finger leaves it hidden %s, the mouse shows it %s, "
+                                "the pad again hides it %s\n", hid ? "yes" : "NO", fingerKept ? "yes" : "NO", shown ? "yes" : "NO",
+                                hidAgain ? "yes" : "NO");
+                    ++problems;
+                }
+            }
             app.game = cr::GameState();
             cr::giveStartingItems(app.game, app.itemTable);
             showMap(app, 0, 0, 2);
