@@ -11,8 +11,6 @@ namespace cr {
 //   Linux AppImage   the folder holding the .AppImage (its base path is a read-only mount)
 //   macOS            the folder holding the .app (then the .app's Contents/Resources/)
 //   Android          Android/data/<package>/files/ on the shared storage (reachable over USB)
-//   RecompLauncher   its data folder for the game (RECOMPLAUNCHER_DATA), before the others; the working
-//                    directory isn't searched then
 // then the working directory. In it:
 //   ios/             the iOS release: its .app (or what is in it), or the unpacked .ipa (Payload/...)
 //   android/         the Android release: its main.*.obb and its APK
@@ -48,8 +46,13 @@ std::string texturesFolder(const char* which);
 // models/<which>/ in the game folder (the model bridge's export / hd)
 std::string modelsFolder(const char* which);
 
-// Writable per-user directory for saves and settings (ends with a separator): RecompLauncher's
-// <RECOMPLAUNCHER_DATA>/profile/ when it started the game
+// Writable per-user directory for saves and settings (ends with a separator).
 std::string saveDir();
+
+// RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set when the launcher starts it;
+// ends with a separator), "" when not started by it. Then everything the port writes goes there and
+// nowhere else: saveDir() is that folder (saves, settings.ini, the log), its cache/ the Vulkan
+// pipelines, and the one game folder is its game/ (the copy's ios/, android/, vita/ and the rest)
+std::string launcherDataDir();
 
 } // namespace cr

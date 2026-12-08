@@ -59,6 +59,15 @@ struct SetupResult {
 // (then Continue), and Look again takes what was copied in meanwhile (CRU_SETUP_PHONE: that on a PC)
 bool runSetup(const SetupGame& game, const std::string& folder, const std::string& fallback, SetupResult& out);
 
+// The same without a window or a question (a launcher's setup step, --game): `picked` - an .ipa or
+// an unpacked .app, a Vita release (a folder, or a dump packed as .vpk / .zip / .rar / .7z), the
+// Android release (an .apks / .xapk, an APK with its OBB beside it, or a folder holding them) -
+// put in place in `folder` as runSetup puts it, told by what is in it. `progress` gets each step's
+// text and 0 .. 1 as it goes. False: nothing new in place, `why` says why in one line (`notACopy`:
+// it isn't any release the port reads)
+bool importCopy(const SetupGame& game, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
+                bool& notACopy, const std::function<void(const std::string&, double)>& progress);
+
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still
 // encrypted: decrypted into vita/<id>/ (the trilogy's PCSG00457/) as runSetup would, with a progress
@@ -82,16 +91,6 @@ bool installDroppedAndroid(const SetupGame& game, const std::string& folder, boo
 // game folder's translation/: unpacked into translation/<id>/, with a progress window. Nothing to do
 // (no archive there, or a translation unpacked already; a game without one): false at once
 bool installDroppedPatch(const SetupGame& game, const std::string& folder, bool quiet = false);
-
-// RecompLauncher's setup step (--prepare --game=<file or folder>): the copy `picked` - any one release,
-// as the setup takes it: an .ipa or .app, the APK and OBB (or an .xapk / .apks), a Vita folder or a
-// NoNpDrm dump packed or not - put into `folder` (its ios/, android/, vita/) by runSetup answered as a
-// player would, no window and nothing asked, "progress <0-1> <text>" lines printed (UTF-8) as it goes;
-// a pick it can't take: "wrong-input game <why>", false. `inPlace`: a copy is found there already - with
-// <folder>/prepared.txt naming the same pick (or none given): "progress 1 Already set up" at once. A run
-// cut short (the launcher ends it) leaves no prepared.txt; the next one, holding <folder>/prepare.lock,
-// clears what it left (the .part files and folders)
-bool prepareStep(const SetupGame& game, const std::string& folder, const std::string& picked, bool inPlace);
 
 // whether CRU_SETUP_ANSWERS answers it (a test's run: no windows)
 bool setupScripted();
