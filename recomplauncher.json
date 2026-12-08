@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of Chaos Rings Omega: the Vita release (PCSG00499, or the Prequel Trilogy), the iPad .ipa, or the Android APK or .xapk",
-      "help": "Vita: Vita3K's folder, the game's own folder, or a NoNpDrm dump (its folder, .vpk, .zip, .rar or .7z). Android: the APK with its main.110 OBB beside it. It's copied into the game's folder.",
+      "label": "Your copy of Chaos Rings Omega: a Vita dump (.vpk, .zip, .rar, .7z or its folder), the iPad .ipa, or the Android APK or .xapk",
+      "help": "Vita (PCSG00499, or the Prequel Trilogy's PCSG00457): Vita3K's folder, the game's own folder, or a NoNpDrm dump (its folder, .vpk, .zip, .rar or .7z). Android: the APK with its main.110 OBB beside it. It's copied into the game's folder.",
       "formats": [
         { "type": "file", "extensions": ["vpk", "zip", "rar", "7z", "ipa", "apk", "xapk", "apks", "obb"] },
         { "type": "folder" }
