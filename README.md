@@ -1,5 +1,7 @@
 # CRO-U — Chaos Rings Omega, unbound
 
+<a href="https://recomplauncher.com/game/cro-u"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 CRO-U is a from-scratch native port of *Chaos Rings Ω (Omega)* (Square Enix / Media.Vision, 2011)
 for **Windows, macOS, Linux and Android**. It was rebuilt by reverse-engineering the iPad release
 and plays the game from **your own copy**, read at run time. It grew out of
