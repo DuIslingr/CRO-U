@@ -21,18 +21,18 @@
     "program": ["chaosrings.exe", "chaosrings.app", "CRO-U-x86_64.AppImage", "chaosrings"],
     "args": ["--prepare", "--game={input:game}"],
     "label": "Your copy, copied (a Vita dump decrypted) into the game's folder",
-    "done": ["{data}/prepared.txt"],
+    "done": ["{data}/game/prepared.txt"],
     "keeps_copy": true
   },
-  "saves": ["{data}/profile"],
+  "saves": ["{data}/*.dat", "{data}/settings.ini"],
   "folders": {
-    "game": [{ "path": "{data}" }],
-    "saves": [{ "path": "{data}/profile" }],
-    "logs": [{ "path": "{data}/profile" }],
-    "textures": [{ "path": "{data}/textures" }],
-    "translation": [{ "path": "{data}/translation" }],
-    "fsr4": [{ "path": "{data}/fsr4" }],
-    "font": [{ "path": "{data}/font" }]
+    "game": [{ "path": "{data}/game" }],
+    "saves": [{ "path": "{data}" }],
+    "logs": [{ "path": "{data}" }],
+    "textures": [{ "path": "{data}/game/textures" }],
+    "translation": [{ "path": "{data}/game/translation" }],
+    "fsr4": [{ "path": "{data}/game/fsr4" }],
+    "font": [{ "path": "{data}/game/font" }]
   },
   "actions": [
     { "id": "saves", "label": "Open Saves Folder", "help": "Your save (data.dat), settings.ini and the game's log.", "open": "saves" },
