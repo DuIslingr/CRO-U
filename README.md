@@ -81,6 +81,7 @@ You can also skip the setup and place the files yourself. The **game folder** is
 | Linux AppImage | the folder holding the `.AppImage` |
 | macOS | the folder holding `chaosrings.app` (its `Contents/Resources/` works too) |
 | Android | `Android/data/local.preservation.chaosringsomega/files/` on the shared storage |
+| Started from RecompLauncher | the game's `recompdata/` (`RECOMPLAUNCHER_DATA`), before the others |
 
 Inside it, one folder per release you have (the downloads come with these folders made, each with a
 `README.txt`):
@@ -110,6 +111,9 @@ Inside it, one folder per release you have (the downloads come with these folder
 - A copy somewhere else: `--data <iOS data>` (or `CR_DATA`), `--vita <PCSG00499 folder>`
   (`CR_VITA`), `--android <folder>` (`CR_ANDROID`), or pick the folders in Options, Game (kept in
   `settings.ini`). `--vita none` / `--android none` run without them.
+- `--prepare --game <file or folder>` puts any one copy (an `.ipa`, the APK or `.xapk`, a Vita folder or dump) into the
+  game folder as the setup does, with no window, printing `progress <0-1> <text>` lines - RecompLauncher's setup step.
+  Run again with that copy in place, it says `Already set up` and changes nothing.
 
 If nothing is found, the program tells you where it looked; put the files in and choose *Look
 again* - no restart needed. All four ports (CR1:U, CRO-U, CR2-U,
@@ -230,6 +234,10 @@ Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from C
 | Linux | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
 | Windows | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
 | macOS | `~/Library/Application Support/preservation/ChaosRingsOmegaHD/` |
+| Started from RecompLauncher | `recompdata/profile/` in the game's folder (`RECOMPLAUNCHER_DATA`) |
+
+Under RecompLauncher, saves made before in the folders above aren't moved: copy `data.dat` (and `settings.ini`) into
+`recompdata/profile/` yourself, or open it with the launcher's *Open Saves Folder*.
 
 Both scenarios share one save, `data.dat`, as in the original; `save1.dat` / `save2.dat` from older
 versions are folded into it once. The "resume from last saved point" offer on the title uses what
