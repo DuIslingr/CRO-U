@@ -20,6 +20,13 @@
 #include <filesystem>
 #include <memory>
 #include <sstream>
+#ifdef _WIN32
+#include <windows.h> // (prepareStep's lock file)
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #ifdef CR_HAVE_VITA_DECRYPT
 #include "assets/vita_pfs.hpp"
 #include "crypto/crypto.hpp"
@@ -172,6 +179,17 @@ bool fail(std::string* error, const std::string& why, Failed kind = Failed::Othe
     if (error) *error = why;
     return false;
 }
+// ---- prepareStep's (RecompLauncher's setup step: no window): the progress handed on, not drawn, and
+// the last thing the setup told (the reason a pick wasn't taken)
+std::function<void(const std::string&, double)>& progressSink() {
+    static std::function<void(const std::string&, double)> sink;
+    return sink;
+}
+std::string& lastTold() {
+    static std::string text;
+    return text;
+}
+
 // (a size in GB, as the messages give it)
 std::string gb(double bytes) {
     char text[32];
@@ -285,6 +303,7 @@ int ask(const SetupGame& g, const std::string& text, const std::vector<std::pair
     return hit;
 }
 void tell(const SetupGame& g, const std::string& text) {
+    lastTold() = text;
     if (script().on) return (void)SDL_Log("setup tells: %s", text.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, g.title, text.c_str(), nullptr);
 }
@@ -404,6 +423,10 @@ struct Progress {
     std::string label;
     Uint64 last = 0;
     Progress(const char* title, const std::string& what) : label(what) {
+        if (progressSink()) { // (prepareStep's: printed, no window)
+            progressSink()(what, 0);
+            return;
+        }
         if (script().on) { // (a test's: no window)
             SDL_Log("setup: %s", what.c_str());
             return;
@@ -415,8 +438,11 @@ struct Progress {
         if (win) SDL_DestroyWindow(win);
     }
     void show(double f, bool now = false) {
-        if (!r) return;
         const Uint64 t = SDL_GetTicks();
+        if (!r) {
+            if (progressSink() && (now || t - last >= 1000)) last = t, progressSink()(label, f);
+            return;
+        }
         if (!now && t - last < 50) return;
         last = t;
         SDL_PumpEvents();
@@ -1869,6 +1895,152 @@ bool installDroppedPatch(const SetupGame& g, const std::string& folder, bool qui
     }
     if (video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return any;
+}
+
+// ---- RecompLauncher's setup step (prepareStep): the first start's setup answered from the copy picked
+// - its buttons pressed as a player would -, no window, the progress printed
+
+namespace {
+// the answers runSetup takes for `picked` (the buttons, the file or folder, Start); none: not a copy it
+// reads, `why` says
+std::vector<std::string> answersFor(const SetupGame& g, const std::string& picked, std::string& why) {
+    const std::string low = lowered(picked);
+    const std::vector<std::string> vitaFolder = kArchives ? std::vector<std::string>{"3", "1", picked, "4"} : std::vector<std::string>{"3", picked, "4"};
+    if (isDir(picked)) {
+        const std::string d = withSlash(picked);
+        if (g.iosOk(d)) return {"1", d + "Info.plist", "4"}; // (the iOS button takes a file in the .app: its folder read)
+        if (g.androidOk(d)) { // (the APK and the OBB in it, both at once)
+            std::string files;
+            int count = 0;
+            char** names = SDL_GlobDirectory(d.c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &count);
+            for (int k = 0; names && k < count; ++k) {
+                const std::string n = lowered(names[k]);
+                if (endsWith(n, ".apk") || endsWith(n, ".obb") || endsWith(n, ".apks") || endsWith(n, ".xapk")) files += (files.empty() ? "" : "|") + d + names[k];
+            }
+            SDL_free(names);
+            if (!files.empty()) return {"2", files, "4"};
+        }
+        return vitaFolder; // (Vita3K's, its ux0, the game's own folder or a NoNpDrm dump's: the Vita button says if it isn't)
+    }
+    if (!exists(picked)) return why = "It can't be found: " + picked, std::vector<std::string>{};
+    if (endsWith(low, ".ipa")) return {"1", picked, "4"};
+    if (endsWith(low, ".apk") || endsWith(low, ".obb") || endsWith(low, ".apks") || endsWith(low, ".xapk")) return {"2", picked, "4"};
+    const bool zip = endsWith(low, ".zip");
+    if (zip) { // (an .ipa, an Android bundle or a Vita dump, told apart by what is in it)
+        std::vector<ZipEntry> all;
+        if (std::FILE* f = std::fopen(picked.c_str(), "rb")) {
+            zipEntries(f, fileBytes(picked), all, nullptr);
+            std::fclose(f);
+        }
+        for (const ZipEntry& e : all) {
+            if (e.name.compare(0, 8, "Payload/") == 0) return {"1", picked, "4"};
+            if (gameObb(g, e.name)) return {"2", picked, "4"};
+        }
+    }
+    if (zip || endsWith(low, ".vpk") || endsWith(low, ".rar") || endsWith(low, ".7z")) {
+        if (kArchives) return {"3", "2", picked, "4"};
+        return why = "This build can't open archives: unpack it first, and choose its folder.", std::vector<std::string>{};
+    }
+    why = "Not a copy of " + std::string(g.title) + " the port reads: choose the iOS release's .ipa, the Android release's APK and OBB "
+          "(or its .xapk), or the Vita release (its folder, or a NoNpDrm dump's .vpk, .zip, .rar or .7z).";
+    return {};
+}
+
+// another run of the step holds `path` ("" none to take: that run's still going); while held, any
+// earlier run is over - cut short, its leftovers to clear
+#ifdef _WIN32
+void* holdLock(const std::string& path) {
+    const HANDLE h = CreateFileW(fsPath(path).wstring().c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    return h == INVALID_HANDLE_VALUE ? nullptr : h; // (not shared, gone with the process however it ends)
+}
+#else
+void* holdLock(const std::string& path) {
+    const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0) return nullptr;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) return close(fd), nullptr; // (released with the process however it ends)
+    return reinterpret_cast<void*>(intptr_t(fd) + 1);
+}
+#endif
+
+// what a run cut short leaves in `folder`: the .part files and folders, an archive's .unpack/, the picks' .picked/
+void clearLeftovers(const std::string& folder) {
+    if (isDir(folder + ".picked")) removeTree(folder + ".picked/");
+    for (const char* kind : {"ios/", "android/", "vita/", "translation/"}) {
+        const std::string d = folder + kind;
+        if (!isDir(d)) continue;
+        if (isDir(d + ".unpack")) removeTree(d + ".unpack/");
+        int count = 0;
+        char** names = SDL_GlobDirectory(d.c_str(), "*.part", 0, &count);
+        for (int k = 0; names && k < count; ++k) {
+            const std::string p = d + names[k];
+            SDL_Log("prepare: %s left by a run cut short - removed", p.c_str());
+            if (isDir(p)) removeTree(withSlash(p));
+            else SDL_RemovePath(p.c_str());
+        }
+        SDL_free(names);
+    }
+}
+} // namespace
+
+bool prepareStep(const SetupGame& g, const std::string& folder, const std::string& picked, bool inPlace) {
+    auto say = [](const std::string& line) {
+        std::fputs((line + "\n").c_str(), stdout);
+        std::fflush(stdout);
+    };
+    const std::string root = withSlash(folder), stamp = root + "prepared.txt";
+    SDL_CreateDirectory(root.c_str());
+    void* lock = holdLock(root + "prepare.lock");
+    if (!lock) {
+        say("The setup is running already (or " + root + " can't be written).");
+        return false;
+    }
+    clearLeftovers(root);
+    // set up already: a copy in place, from the same pick (or none given - an update's run, the copy gone)
+    std::string pick;
+    if (!picked.empty()) {
+        SDL_PathInfo info{};
+        SDL_GetPathInfo(picked.c_str(), &info);
+        pick = picked + "\n" + std::to_string(info.type == SDL_PATHTYPE_FILE ? info.size : 0) + "\n";
+    }
+    std::string had;
+    if (char* text = static_cast<char*>(SDL_LoadFile(stamp.c_str(), nullptr))) had = text, SDL_free(text);
+    if (inPlace && !had.empty() && (picked.empty() || had == pick)) {
+        say("progress 1 Already set up");
+        return true;
+    }
+    if (picked.empty()) {
+        say("Your copy of " + std::string(g.title) + " isn't set up here: choose it (--game <file or folder>).");
+        return false;
+    }
+    std::string why;
+    const std::vector<std::string> answers = answersFor(g, picked, why);
+    if (answers.empty()) {
+        say("wrong-input game " + why);
+        return false;
+    }
+    SDL_RemovePath(stamp.c_str()); // (written again once it's all in place: a run cut short never looks done)
+    say("progress 0 Setting up your copy of " + std::string(g.title));
+    Script& s = script();
+    const Script before = s;
+    s.on = true, s.left = answers;
+    progressSink() = [&](const std::string& what, double f) {
+        char line[64];
+        std::snprintf(line, sizeof line, "progress %.2f ", std::clamp(f, 0.0, 0.99));
+        say(line + what);
+    };
+    lastTold().clear();
+    SetupResult out;
+    runSetup(g, root, std::string(), out);
+    progressSink() = nullptr;
+    s = before;
+    if (out.ios.empty() && out.android.empty() && out.vita.empty()) {
+        say("wrong-input game " + (lastTold().empty() ? std::string("That copy can't be set up.") : lastTold()));
+        return false;
+    }
+    if (std::FILE* f = std::fopen(stamp.c_str(), "wb")) std::fputs(pick.c_str(), f), std::fclose(f);
+    SDL_Log("prepare: iOS %s, Android %s, Vita %s", out.ios.c_str(), out.android.c_str(), out.vita.c_str());
+    say("progress 1 Set up");
+    return true;
 }
 
 } // namespace cr

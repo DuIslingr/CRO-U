@@ -83,6 +83,16 @@ bool installDroppedAndroid(const SetupGame& game, const std::string& folder, boo
 // (no archive there, or a translation unpacked already; a game without one): false at once
 bool installDroppedPatch(const SetupGame& game, const std::string& folder, bool quiet = false);
 
+// RecompLauncher's setup step (--prepare --game=<file or folder>): the copy `picked` - any one release,
+// as the setup takes it: an .ipa or .app, the APK and OBB (or an .xapk / .apks), a Vita folder or a
+// NoNpDrm dump packed or not - put into `folder` (its ios/, android/, vita/) by runSetup answered as a
+// player would, no window and nothing asked, "progress <0-1> <text>" lines printed (UTF-8) as it goes;
+// a pick it can't take: "wrong-input game <why>", false. `inPlace`: a copy is found there already - with
+// <folder>/prepared.txt naming the same pick (or none given): "progress 1 Already set up" at once. A run
+// cut short (the launcher ends it) leaves no prepared.txt; the next one, holding <folder>/prepare.lock,
+// clears what it left (the .part files and folders)
+bool prepareStep(const SetupGame& game, const std::string& folder, const std::string& picked, bool inPlace);
+
 // whether CRU_SETUP_ANSWERS answers it (a test's run: no windows)
 bool setupScripted();
 

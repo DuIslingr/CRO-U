@@ -163,7 +163,28 @@ void start(int argc, char** argv) {
 }
 } // namespace logfile
 
+// RecompLauncher's setup step (recomplauncher.json's prepare): --prepare --game=<file or folder> (or
+// --game <...>), no window - the copy picked put into the game folder, RECOMPLAUNCHER_DATA's, as the
+// first start's setup puts it (platform/setup.hpp: prepareStep), then exit 0 (1 failed). Run again with a
+// copy in place - an update's run, without --game when the copy's gone -: "Already set up" at once
+static SDL_AppResult prepare(int argc, char** argv) {
+    std::string picked;
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strncmp(argv[i], "--game=", 7) == 0) picked = argv[i] + 7;
+        else if (SDL_strcmp(argv[i], "--game") == 0 && i + 1 < argc) picked = argv[++i];
+    }
+    const cr::SetupGame setup = crSetupGame();
+    const char* noArgs[] = {argv[0]};
+    bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty();
+    for (const std::string& r : cr::releaseFolders("vita")) inPlace = inPlace || setup.vitaOk(r);
+    for (const std::string& r : cr::releaseFolders("android")) inPlace = inPlace || setup.androidOk(r);
+    const std::vector<std::string> g = cr::gameFolders();
+    return cr::prepareStep(setup, g.empty() ? cr::saveDir() : g.front(), picked, inPlace) ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
+}
+
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (SDL_strcmp(argv[i], "--prepare") == 0) return *state = nullptr, prepare(argc, argv);
     logfile::start(argc, argv);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings Omega HD (reimplementation)", "0.1", "local.preservation.chaosringsomega");
