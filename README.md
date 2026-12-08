@@ -1,5 +1,7 @@
 # CRO-U — Chaos Rings Omega, unbound
 
+<a href="https://recomplauncher.com/game/cro-u"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 CRO-U is a from-scratch native port of *Chaos Rings Ω (Omega)* (Square Enix / Media.Vision, 2011)
 for **Windows, macOS, Linux and Android**. It was rebuilt by reverse-engineering the iPad release
 and plays the game from **your own copy**, read at run time. It grew out of
@@ -81,6 +83,7 @@ You can also skip the setup and place the files yourself. The **game folder** is
 | Linux AppImage | the folder holding the `.AppImage` |
 | macOS | the folder holding `chaosrings.app` (its `Contents/Resources/` works too) |
 | Android | `Android/data/local.preservation.chaosringsomega/files/` on the shared storage |
+| Started from RecompLauncher | `recompdata/game/` in the game's folder (`RECOMPLAUNCHER_DATA`), alone |
 
 Inside it, one folder per release you have (the downloads come with these folders made, each with a
 `README.txt`):
@@ -110,6 +113,10 @@ Inside it, one folder per release you have (the downloads come with these folder
 - A copy somewhere else: `--data <iOS data>` (or `CR_DATA`), `--vita <PCSG00499 folder>`
   (`CR_VITA`), `--android <folder>` (`CR_ANDROID`), or pick the folders in Options, Game (kept in
   `settings.ini`). `--vita none` / `--android none` run without them.
+- `--game <file or folder>` puts any one copy (an `.ipa` or `.app`, the APK and OBB or an `.xapk`, a Vita folder or
+  dump) into the game folder as the setup does, once, then starts; `--prepare --game <...>` does that alone, with no
+  window, printing `progress <0-1> <text>` lines - RecompLauncher's setup step. Run again with that copy in place, it
+  says `Already set up` and changes nothing.
 
 If nothing is found, the program tells you where it looked; put the files in and choose *Look
 again* - no restart needed. All four ports (CR1:U, CRO-U, CR2-U,
@@ -230,6 +237,10 @@ Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from C
 | Linux | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
 | Windows | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
 | macOS | `~/Library/Application Support/preservation/ChaosRingsOmegaHD/` |
+| Started from RecompLauncher | `recompdata/` in the game's folder (`RECOMPLAUNCHER_DATA`) |
+
+Under RecompLauncher, saves made before in the folders above aren't moved: copy `data.dat` (and `settings.ini`) into
+`recompdata/` yourself, or open it with the launcher's *Open Saves Folder*.
 
 Both scenarios share one save, `data.dat`, as in the original; `save1.dat` / `save2.dat` from older
 versions are folded into it once. The "resume from last saved point" offer on the title uses what

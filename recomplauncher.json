@@ -1,0 +1,91 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "CRO-U",
+  "repo": "DuIslingr/CRO-U",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Chaos Rings Omega: a Vita dump (.vpk, .zip, .rar, .7z or its folder), the iPad .ipa, or the Android APK or .xapk",
+      "help": "Vita (PCSG00499, or the Prequel Trilogy's PCSG00457): Vita3K's folder, the game's own folder, or a NoNpDrm dump (its folder, .vpk, .zip, .rar or .7z). Android: the APK with its main.110 OBB beside it. It's copied into the game's folder.",
+      "formats": [
+        { "type": "file", "extensions": ["vpk", "zip", "rar", "7z", "ipa", "apk", "xapk", "apks", "obb"] },
+        { "type": "folder" }
+      ]
+    }
+  ],
+  "start": {
+    "program": ["chaosrings.exe", "chaosrings.app", "CRO-U-x86_64.AppImage", "chaosrings"]
+  },
+  "prepare": {
+    "program": ["chaosrings.exe", "chaosrings.app", "CRO-U-x86_64.AppImage", "chaosrings"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Your copy, copied (a Vita dump decrypted) into the game's folder",
+    "done": ["{data}/game/prepared.txt"],
+    "keeps_copy": true
+  },
+  "saves": ["{data}/*.dat", "{data}/settings.ini"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "saves": [{ "path": "{data}" }],
+    "logs": [{ "path": "{data}" }],
+    "textures": [{ "path": "{data}/game/textures" }],
+    "translation": [{ "path": "{data}/game/translation" }],
+    "fsr4": [{ "path": "{data}/game/fsr4" }],
+    "font": [{ "path": "{data}/game/font" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "help": "Your save (data.dat), settings.ini and the game's log.", "open": "saves" },
+    { "id": "textures", "label": "Open Textures Folder", "help": "--export-textures writes to export/; your upscaled ones go in hd/ (see the README).", "open": "textures" },
+    { "id": "translation", "label": "Open Fan Translation Folder", "help": "A fan translation's files, or the .7z, .rar or .zip it comes in.", "open": "translation" },
+    { "id": "fsr4", "label": "Open FSR 4 Folder", "help": "AMD's FSR 4 files go here (see the README).", "open": "fsr4" },
+    { "id": "font", "label": "Open Font Folder", "help": "A .ttf, .otf or .ttc of your own, in place of the system's font.", "open": "font" }
+  ],
+  "settings": [
+    {
+      "id": "display", "label": "Display", "in": "args",
+      "help": "How the game's window opens. Options in the game can change it too.",
+      "choices": [
+        { "label": "Game's option", "args": [] },
+        { "label": "Windowed", "args": ["--windowed"] },
+        { "label": "Full screen", "args": ["--fullscreen"] },
+        { "label": "Borderless", "args": ["--borderless"] }
+      ]
+    },
+    {
+      "id": "fps", "label": "Frame Rate", "in": "args",
+      "help": "The game logic keeps its own 20 frames a second; characters and cameras are drawn smoothly between them.",
+      "choices": [
+        { "label": "Game's option", "args": [] },
+        { "label": "30", "args": ["--fps", "30"] },
+        { "label": "60", "args": ["--fps", "60"] },
+        { "label": "120", "args": ["--fps", "120"] },
+        { "label": "144", "args": ["--fps", "144"] },
+        { "label": "Unlimited", "args": ["--fps", "0"] }
+      ]
+    },
+    {
+      "id": "layout", "label": "Layout", "in": "args",
+      "help": "Auto follows your copy: the iPad's 4:3, or the Vita's and Android's 16:9.",
+      "choices": [
+        { "label": "Game's option", "args": [] },
+        { "label": "Auto", "args": ["--layout", "auto"] },
+        { "label": "iPad (4:3)", "args": ["--layout", "ipad"] },
+        { "label": "iPhone (3:2)", "args": ["--layout", "iphone"] },
+        { "label": "Vita (16:9)", "args": ["--layout", "vita"] },
+        { "label": "Android (16:9)", "args": ["--layout", "android"] }
+      ]
+    },
+    {
+      "id": "renderer", "label": "Renderer", "in": "args", "advanced": true,
+      "help": "Vulkan, falling back to OpenGL if it can't start. Upscalers, Render Scale and Anti-aliasing need Vulkan.",
+      "choices": [
+        { "label": "Vulkan", "args": [] },
+        { "label": "OpenGL", "args": ["--renderer", "gl"] }
+      ]
+    }
+  ],
+  "system": {
+    "linux": { "glibc": "2.35" }
+  }
+}
