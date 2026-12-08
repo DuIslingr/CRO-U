@@ -46,17 +46,15 @@ std::string dataIn(const std::string& dir) {
     return {};
 }
 
-// RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set only when the launcher starts
-// it), with its separator; "" not started by it
-[[maybe_unused]] std::string launcherData() {
-    const char* d = SDL_getenv("RECOMPLAUNCHER_DATA");
-    return d && *d ? withSlash(d) : std::string();
-}
-
 } // namespace
 
 std::vector<std::string> gameFolders() {
     std::vector<std::string> out;
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) { // (RecompLauncher's: its game/ alone - nothing beside the program)
+        const std::string g = launcher + "game/";
+        SDL_CreateDirectory(g.c_str());
+        return {g};
+    }
     auto add = [&](const std::string& p) {
         if (p.empty()) return;
         const std::string d = withSlash(p);
@@ -65,10 +63,6 @@ std::vector<std::string> gameFolders() {
 #ifdef SDL_PLATFORM_ANDROID
     if (const char* ext = SDL_GetAndroidExternalStoragePath()) add(ext);
 #else
-    // (started by RecompLauncher: its data folder is the game folder - the copy, textures/, models/ go
-    // there, not beside the program, which an update replaces -, the program's own folder still read)
-    const std::string launcher = launcherData();
-    add(launcher);
     const char* basePath = SDL_GetBasePath();
     const std::string base = basePath ? basePath : "";
 #ifdef SDL_PLATFORM_LINUX
@@ -83,8 +77,7 @@ std::vector<std::string> gameFolders() {
     if (const char* docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) add(docs);
 #endif
     add(base);
-    if (launcher.empty())
-        if (char* cwd = SDL_GetCurrentDirectory()) add(cwd), SDL_free(cwd);
+    if (char* cwd = SDL_GetCurrentDirectory()) add(cwd), SDL_free(cwd);
     add(saveDir()); // (the profile folder: where the first start's setup copies the game when the game folder can't be written)
 #endif
     return out;
@@ -157,14 +150,13 @@ std::string modelsFolder(const char* which) {
     return (g.empty() ? std::string() : g.front()) + "models/" + which + "/";
 }
 
+std::string launcherDataDir() {
+    const char* d = SDL_getenv("RECOMPLAUNCHER_DATA");
+    return d && *d ? withSlash(d) : std::string();
+}
+
 std::string saveDir() {
-#ifndef SDL_PLATFORM_ANDROID
-    if (const std::string launcher = launcherData(); !launcher.empty()) { // (RecompLauncher's: <data>/profile/)
-        const std::string out = launcher + "profile/";
-        SDL_CreateDirectory(out.c_str());
-        return out;
-    }
-#endif
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
     char* pref = SDL_GetPrefPath("preservation", kProfile);
     std::string out = pref ? withSlash(pref) : std::string("./");
     SDL_free(pref);
