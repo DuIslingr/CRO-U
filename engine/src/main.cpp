@@ -260,9 +260,12 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (progress) progress("Checking your copy ...", 0); // (before the setup's steps: a start's window opens here)
     cr::SetupResult got;
     if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) {
-        // (a pick that isn't a copy changed nothing: the setup there before is still set up - the launcher
-        // reads prepared.txt for that. Found in CR1-U's review of the same change)
-        if (notACopy && !was.empty()) crstorage::replaceFile(doneFile, was, nullptr);
+        // (a pick that isn't a copy - or a broken one - put nothing new in place: the setup there before is
+        // still set up, if it still is in place - the launcher reads prepared.txt for that. Found in CR1-U's
+        // review of the same change)
+        const bool stillInPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() ||
+                                  !cr::releaseFolders("android").empty();
+        if (!was.empty() && stillInPlace) crstorage::replaceFile(doneFile, was, nullptr);
         return -1;
     }
     std::string error;
