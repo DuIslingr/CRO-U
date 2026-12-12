@@ -21,6 +21,8 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include "app/app.hpp"
 #include <SDL3/SDL_main.h>
+#include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -284,13 +286,63 @@ SDL_AppResult runPrepare(const char* copy) {
     }
     std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
     std::fflush(stdout);
+    if (!copy) std::exit(2); // (nothing set up and no copy given: the arguments were short)
     return SDL_APP_FAILURE;
+}
+
+// --help: the player's flags (the r/decomps standards: a flag for everything, listed)
+void printHelp() {
+    std::printf(
+        "CRO-U - Chaos Rings Omega, a native port (needs your own copy of the game)\n\n"
+        "Usage: chaosrings [flags]\n\n"
+        "Your copy\n"
+        "  --data <folder>          the iOS release's data/ (or its .app) - else the game folders are searched\n"
+        "  --vita <folder>|none     a Vita copy beside it (or none)\n"
+        "  --android <folder>       the Android release's files\n"
+        "  --translation <folder>   a fan translation's files\n"
+        "  --game <copy>            put this copy (.ipa, .app, Vita dump or archive, APK + OBB) in place, then start\n"
+        "  --prepare --game=<copy>  only put it in place, without a window: 'progress <0-1> <text>' lines, then\n"
+        "                           exit 0 set up (or already), 1 failed ('wrong-input game ...': not a copy),\n"
+        "                           2 no copy given and none set up, 3 cancelled\n\n"
+        "Where saves and settings go (default: user/ beside the program, else the per-user folder)\n"
+        "  --portable               user/ beside the program\n"
+        "  --per-user               the per-user folder\n"
+        "  --user-dir <folder>      this folder\n\n"
+        "Window and picture (they win over settings.ini for this run)\n"
+        "  --windowed | --fullscreen | --borderless\n"
+        "  --resolution <W>x<H>     the window's size\n"
+        "  --layout auto|ipad|iphone|vita|android    --widescreen    --zoom-paintings\n"
+        "  --renderer vulkan|gl     --fps <n> (0: unlimited)    --no-vsync    --msaa <n>    --render-scale <%%>\n"
+        "  --upscaler off|fsr|fsr4|dlss|metalfx    --upscale-mode native|quality|balanced|performance|ultra\n"
+        "  --sharpness <%%>    --hd-textures    --smooth-models    --original (the original presentation)\n\n"
+        "Game\n"
+        "  --language <n>    --field-speed <n>    --battle-speed <n>    --no-encounters    --no-environment-effects\n\n"
+        "Developer flags (viewers, captures, the self-test, exports) are in docs/ and README.md.\n");
 }
 } // namespace
 
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    { // the user folder (before anything is read or written) and --help
+        cr::UserDirChoice choice;
+        bool test = false;
+        for (int i = 1; i < argc; ++i) {
+            if (SDL_strcmp(argv[i], "--help") == 0 || SDL_strcmp(argv[i], "-h") == 0) return printHelp(), SDL_APP_SUCCESS;
+            if (SDL_strcmp(argv[i], "--portable") == 0) choice.mode = cr::UserDirChoice::Portable;
+            else if (SDL_strcmp(argv[i], "--per-user") == 0) choice.mode = cr::UserDirChoice::PerUser;
+            else if (SDL_strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc) choice.mode = cr::UserDirChoice::Folder, choice.dir = argv[++i];
+            for (const char* t : {"--selftest", "--capture", "--capture-model", "--explore"})
+                test = test || SDL_strcmp(argv[i], t) == 0;
+        }
+        // (tests and captures keep to the per-user folder - their XDG_DATA_HOME - unless told otherwise)
+        if (test && choice.mode == cr::UserDirChoice::Auto) choice.mode = cr::UserDirChoice::PerUser;
+        cr::setUserDirChoice(choice);
+    }
     for (int i = 1; i < argc; ++i) // (RecompLauncher's setup step: nothing else of a start)
-        if (SDL_strcmp(argv[i], "--prepare") == 0) return runPrepare(gameArg(argc, argv));
+        if (SDL_strcmp(argv[i], "--prepare") == 0) {
+            const auto cancelled = [](int) { std::_Exit(3); }; // (a stopped setup: its half-made files go at the next run)
+            std::signal(SIGINT, cancelled), std::signal(SIGTERM, cancelled);
+            return runPrepare(gameArg(argc, argv));
+        }
     logfile::start(argc, argv);
     if (const char* copy = gameArg(argc, argv)) { // (a copy given: in place before it is looked for)
         static bool done = false; // (once: not again when the start runs again after the setup)

@@ -16,7 +16,7 @@ Both scenarios play from the opening to their endings.
 > screen positions and formula constants, where it needs them.)
 
 **Download:** [the latest release](https://github.com/DuIslingr/CRO-U/releases/latest) has builds
-for Windows, macOS, Linux (AppImage or tar.gz) and Android.
+for Windows, macOS, Linux (the tar.gz - portable, unpack it anywhere - or the AppImage beside it) and Android.
 
 - [What you need](#what-you-need)
 - [Install and first start](#install-and-first-start)
@@ -116,7 +116,8 @@ Inside it, one folder per release you have (the downloads come with these folder
 - `--game <file or folder>` puts any one copy (an `.ipa` or `.app`, the APK and OBB or an `.xapk`, a Vita folder or
   dump) into the game folder as the setup does, once, then starts; `--prepare --game <...>` does that alone, with no
   window, printing `progress <0-1> <text>` lines - RecompLauncher's setup step. Run again with that copy in place, it
-  says `Already set up` and changes nothing.
+  says `Already set up` and changes nothing. Exit codes: 0 set up (or already), 1 failed (`wrong-input game ...`
+  when it isn't a copy), 2 no copy given and none set up, 3 cancelled.
 
 If nothing is found, the program tells you where it looked; put the files in and choose *Look
 again* - no restart needed. All four ports (CR1:U, CRO-U, CR2-U,
@@ -163,8 +164,8 @@ the "!" over it) examines or talks.
 
 ## Settings worth knowing
 
-Everything is in **Options** (START, or V). Settings and saves live in the profile folder
-(see [Saves](#saves-and-vita-save-import)), not the game folder.
+Everything is in **Options** (START, or V); `--help` lists the command-line flags, which set most of it
+for a run. Settings and saves live in `user/` beside the program (see [Saves](#saves-and-vita-save-import)).
 
 **Display**
 - **Layout:** Auto (follows your data), iPad (4:3), iPhone (3:2), Vita or Android (16:9). Also
@@ -230,13 +231,18 @@ Android release's banner. The list opens from the title screen's achievements bu
 
 ## Saves and Vita save import
 
-Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from CR1:U's:
+Settings, saves and the log go to `user/` beside the program (beside the `.AppImage` file for the
+AppImage): portable, so moving or deleting the game folder takes them along. Where that folder can't be
+written (a system install), and on macOS, iOS and Android, they go to the `ChaosRingsOmegaHD` profile
+folder instead, separate from CR1:U's. The first portable start copies (never moves) the profile
+folder's saves and settings into `user/`. `--portable`, `--per-user` and `--user-dir <folder>` choose:
 
-| Platform | Profile folder |
+| Where | Folder |
 |---|---|
-| Linux | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
-| Windows | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
-| macOS | `~/Library/Application Support/preservation/ChaosRingsOmegaHD/` |
+| Portable (the default) | `user/` beside the program |
+| Linux profile folder | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
+| Windows profile folder | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
+| macOS profile folder | `~/Library/Application Support/preservation/ChaosRingsOmegaHD/` |
 | Started from RecompLauncher | `recompdata/` in the game's folder (`RECOMPLAUNCHER_DATA`) |
 
 Under RecompLauncher, saves made before in the folders above aren't moved: copy `data.dat` (and `settings.ini`) into

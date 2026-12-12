@@ -155,12 +155,91 @@ std::string launcherDataDir() {
     return d && *d ? withSlash(d) : std::string();
 }
 
-std::string saveDir() {
-    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
+namespace {
+UserDirChoice& userDirChoice() {
+    static UserDirChoice c;
+    return c;
+}
+std::string perUserDir() {
     char* pref = SDL_GetPrefPath("preservation", kProfile);
     std::string out = pref ? withSlash(pref) : std::string("./");
     SDL_free(pref);
     return out;
+}
+// user/ beside the program (an AppImage's: beside the .AppImage file - the image itself is read-only); "" where the
+// port keeps its app folders (Android, iOS, a macOS .app)
+std::string portableDir() {
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_MACOS)
+    return {};
+#else
+#ifdef SDL_PLATFORM_LINUX
+    if (const char* image = SDL_getenv("APPIMAGE"); image && *image) {
+        const std::string i = image;
+        return i.substr(0, i.rfind('/') + 1) + "user/";
+    }
+#endif
+    const char* base = SDL_GetBasePath();
+    return base && *base ? withSlash(base) + "user/" : std::string();
+#endif
+}
+// a folder made (if need be) and written to: a probe file put and taken away
+bool writableDir(const std::string& d) {
+    if (!isDir(d) && !SDL_CreateDirectory(d.c_str())) return false;
+    const std::string probe = d + ".write-test";
+    SDL_IOStream* f = SDL_IOFromFile(probe.c_str(), "wb");
+    if (!f) return false;
+    SDL_CloseIO(f);
+    SDL_RemovePath(probe.c_str());
+    return true;
+}
+// the earlier per-user install's files copied (never moved) into a new portable folder: saves, settings.ini and the rest
+void copyTree(const std::string& from, const std::string& to) {
+    int count = 0;
+    char** names = SDL_GlobDirectory(from.c_str(), "*", 0, &count);
+    for (int k = 0; names && k < count; ++k) {
+        const std::string src = from + names[k], dst = to + names[k];
+        if (isDir(src)) {
+            SDL_CreateDirectory(dst.c_str());
+            copyTree(withSlash(src), withSlash(dst));
+        } else if (!SDL_CopyFile(src.c_str(), dst.c_str()))
+            SDL_Log("user folder: %s not copied: %s", src.c_str(), SDL_GetError());
+    }
+    SDL_free(names);
+}
+} // namespace
+
+void setUserDirChoice(const UserDirChoice& c) { userDirChoice() = c; }
+
+std::string saveDir() {
+    if (const std::string launcher = launcherDataDir(); !launcher.empty()) return launcher;
+    // (decided once a run: every file of the run in the same place)
+    static const std::string chosen = [] {
+        const UserDirChoice& c = userDirChoice();
+        if (c.mode == UserDirChoice::Folder && !c.dir.empty()) {
+            const std::string d = withSlash(c.dir);
+            if (writableDir(d)) return d;
+            SDL_Log("user folder: %s can't be written - the per-user folder instead", d.c_str());
+            return perUserDir();
+        }
+        if (c.mode == UserDirChoice::PerUser) return perUserDir();
+        // portable by default (the r/decomps standards): beside the program, where that can be written
+        const std::string d = portableDir();
+        if (d.empty()) return perUserDir();
+        const bool had = isDir(d);
+        if (!writableDir(d)) {
+            if (c.mode == UserDirChoice::Portable) SDL_Log("user folder: %s can't be written - the per-user folder instead", d.c_str());
+            return perUserDir();
+        }
+        if (!had) { // (a first portable start: an earlier per-user install's saves and settings come along, copied)
+            const std::string old = perUserDir();
+            if (isDir(old) && old != d) {
+                copyTree(old, d);
+                SDL_Log("user folder: %s, the files of %s copied in", d.c_str(), old.c_str());
+            }
+        }
+        return d;
+    }();
+    return chosen;
 }
 
 } // namespace cr

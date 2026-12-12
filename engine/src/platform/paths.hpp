@@ -46,8 +46,18 @@ std::string texturesFolder(const char* which);
 // models/<which>/ in the game folder (the model bridge's export / hd)
 std::string modelsFolder(const char* which);
 
-// Writable per-user directory for saves and settings (ends with a separator).
+// The folder for saves, settings.ini, the log and the port's other files (ends with a separator). Portable by
+// default (the r/decomps standards): user/ beside the program - beside an AppImage's file - where that can be
+// written, else the per-user folder; phones and the macOS .app keep the per-user folder. A first portable start
+// copies (never moves) an earlier per-user install's files in. RecompLauncher's data folder wins when it is set.
 std::string saveDir();
+
+// --portable / --per-user / --user-dir <folder> (and the tests' per-user default), set before the first saveDir()
+struct UserDirChoice {
+    enum Mode { Auto, Portable, PerUser, Folder } mode = Auto;
+    std::string dir;
+};
+void setUserDirChoice(const UserDirChoice& choice);
 
 // RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set when the launcher starts it;
 // ends with a separator), "" when not started by it. Then everything the port writes goes there and
