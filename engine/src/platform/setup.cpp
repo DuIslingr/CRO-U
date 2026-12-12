@@ -88,17 +88,14 @@ bool phone() {
 }
 
 // the folder and what's under it, gone (the port's own unpacking, when it turns out not the game)
+// (std::filesystem's: a link is taken away itself, never followed - SDL_GetPathInfo looks through one, so a
+// .part or a copy holding a link to a folder elsewhere emptied that folder; found in CR2-U's review)
 void removeTree(const std::string& dir) {
-    SDL_EnumerateDirectory(
-        dir.c_str(),
-        [](void*, const char* parent, const char* name) -> SDL_EnumerationResult {
-            const std::string p = std::string(parent) + name;
-            if (isDir(p)) removeTree(withSlash(p));
-            else SDL_RemovePath(p.c_str());
-            return SDL_ENUM_CONTINUE;
-        },
-        nullptr);
-    SDL_RemovePath(dir.c_str());
+    std::string d = dir;
+    while (d.size() > 1 && (d.back() == '/' || d.back() == '\\')) d.pop_back(); // ("link/" would be the folder it points to)
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::u8path(d), ec);
+    if (ec) SDL_Log("setup: %s not removed: %s", d.c_str(), ec.message().c_str());
 }
 
 // ---- copying, its bytes counted (the progress bar's)
