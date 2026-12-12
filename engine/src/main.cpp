@@ -54,7 +54,9 @@ void videoArgs(App& app, int argc, char** argv) {
                 v.width = std::min(w, 3840);
                 v.height = std::min(h, 2160);
             }
-        } else if (SDL_strcmp(a, "--windowed") == 0) v.display = 0;
+        } else if (SDL_strcmp(a, "--width") == 0 && next) v.width = std::clamp(SDL_atoi(next), 320, 3840);
+        else if (SDL_strcmp(a, "--height") == 0 && next) v.height = std::clamp(SDL_atoi(next), 240, 2160);
+        else if (SDL_strcmp(a, "--windowed") == 0) v.display = 0;
         else if (SDL_strcmp(a, "--fullscreen") == 0) v.display = 1;
         else if (SDL_strcmp(a, "--borderless") == 0) v.display = 2;
         else if (SDL_strcmp(a, "--widescreen") == 0) v.widescreen = true;
@@ -313,13 +315,16 @@ void printHelp() {
         "  --user-dir <folder>      this folder\n\n"
         "Window and picture (they win over settings.ini for this run)\n"
         "  --windowed | --fullscreen | --borderless\n"
-        "  --resolution <W>x<H>     the window's size\n"
+        "  --resolution <W>x<H>     the window's size (or --width <px> --height <px>)\n"
         "  --layout auto|ipad|iphone|vita|android    --widescreen    --zoom-paintings\n"
         "  --renderer vulkan|gl     --fps <n> (0: unlimited)    --no-vsync    --msaa <n>    --render-scale <%%>\n"
         "  --upscaler off|fsr|fsr4|dlss|metalfx    --upscale-mode native|quality|balanced|performance|ultra\n"
         "  --sharpness <%%>    --hd-textures    --smooth-models    --original (the original presentation)\n\n"
         "Game\n"
         "  --language <n>    --field-speed <n>    --battle-speed <n>    --no-encounters    --no-environment-effects\n\n"
+        "Any setting\n"
+        "  --set <key>=<value>      a settings.ini setting for this run (repeatable), e.g. --set master=30;\n"
+        "                           not saved unless you change it in Options\n\n"
         "Developer flags (viewers, captures, the self-test, exports) are in docs/ and README.md.\n");
 }
 } // namespace
@@ -339,6 +344,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         // (tests and captures keep to the per-user folder - their XDG_DATA_HOME - unless told otherwise)
         if (test && choice.mode == cr::UserDirChoice::Auto) choice.mode = cr::UserDirChoice::PerUser;
         cr::setUserDirChoice(choice);
+        if (std::string bad; !settingOverridesFromArgs(argc, argv, bad)) { // (--set: a bad argument)
+            std::fprintf(stderr, "%s\n", bad.c_str());
+            std::exit(2);
+        }
     }
     for (int i = 1; i < argc; ++i) // (RecompLauncher's setup step: nothing else of a start)
         if (SDL_strcmp(argv[i], "--prepare") == 0) {

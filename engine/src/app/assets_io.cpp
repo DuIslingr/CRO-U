@@ -477,7 +477,7 @@ void storeSetting(const char* key, const std::string& value) {
 }
 std::string storedSetting(const char* key) {
     size_t size = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &size));
+    char* text = loadSettingsFile(&size);
     if (!text) return {};
     std::string all(text, size), path;
     SDL_free(text);
@@ -740,10 +740,79 @@ std::string userDir() {
 }
 std::string settingsPath() { return userDir() + "settings.ini"; }
 
+// --set <key>=<value> (repeatable): a settings.ini setting for this run, read as if the file had it, and not
+// written back while it keeps that value (the r/decomps standards' catch-all; CR1-U's, CR2-U's and CR3-U's too)
+static std::vector<std::pair<std::string, std::string>> gSettingOverrides;
+bool settingOverridesFromArgs(int argc, char** argv, std::string& bad) {
+    for (int i = 1; i < argc; ++i) {
+        const char* a = argv[i];
+        std::string kv;
+        if (SDL_strcmp(a, "--set") == 0) {
+            if (i + 1 >= argc) return bad = "--set needs <key>=<value>", false;
+            kv = argv[++i];
+        } else if (SDL_strncmp(a, "--set=", 6) == 0) kv = a + 6;
+        else continue;
+        const size_t eq = kv.find('=');
+        if (eq == 0 || eq == std::string::npos || kv.find_first_of("\r\n") != std::string::npos)
+            return bad = "--set needs <key>=<value>, not \"" + kv + "\"", false;
+        gSettingOverrides.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+    }
+    return true;
+}
+namespace {
+// the line `key=...` of a settings text: its start, npos when absent
+size_t settingLine(const std::string& all, const std::string& key) {
+    const std::string head = key + "=";
+    if (all.compare(0, head.size(), head) == 0) return 0;
+    const size_t at = all.find("\n" + head);
+    return at == std::string::npos ? at : at + 1;
+}
+} // namespace
+// settings.ini's text with --set's settings in it (SDL_malloc'd, for SDL_free), null with neither
+char* loadSettingsFile(size_t* size) {
+    size_t n = 0;
+    char* text = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &n));
+    if (gSettingOverrides.empty()) {
+        if (size) *size = n;
+        return text;
+    }
+    std::string all = text ? std::string(text, n) : std::string();
+    SDL_free(text);
+    if (!all.empty() && all.back() != '\n') all += '\n';
+    for (const auto& [key, value] : gSettingOverrides) {
+        const size_t at = settingLine(all, key);
+        if (at == std::string::npos) all += key + "=" + value + "\n";
+        else all.replace(at, std::min(all.find('\n', at), all.size()) - at, key + "=" + value);
+    }
+    char* out = static_cast<char*>(SDL_malloc(all.size() + 1));
+    SDL_memcpy(out, all.c_str(), all.size() + 1);
+    if (size) *size = all.size();
+    return out;
+}
+// What saveMix writes: a setting still at its --set value goes back to the file's own line (or out, the file
+// never having had it) - a value changed in Options since is the player's, kept
+std::string withoutOverrides(std::string text) {
+    if (gSettingOverrides.empty()) return text;
+    size_t n = 0;
+    char* raw = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &n));
+    const std::string file = raw ? std::string(raw, n) : std::string();
+    SDL_free(raw);
+    for (const auto& [key, value] : gSettingOverrides) {
+        const size_t at = settingLine(text, key);
+        if (at == std::string::npos) continue;
+        const size_t end = std::min(text.find('\n', at), text.size());
+        if (text.compare(at, end - at, key + "=" + value) != 0) continue; // (changed since: the player's)
+        const size_t f = settingLine(file, key);
+        if (f == std::string::npos) text.erase(at, std::min(end + 1, text.size()) - at);
+        else text.replace(at, end - at, file.substr(f, std::min(file.find('\n', f), file.size()) - f));
+    }
+    return text;
+}
+
 // settings.ini's video alone, before the window shows (#13): its display mode and size from the start
 void loadSavedVideo(App& app) {
     size_t size = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &size));
+    char* text = loadSettingsFile(&size);
     if (!text) return;
     const std::string t = "\n" + std::string(text, size); // (keys are matched after a line break)
     SDL_free(text);
@@ -849,7 +918,7 @@ void startUiText(App& app) {
     for (const std::string& g : cr::gameFolders()) uitext::addFolder(g + "lang/");
     uitext::addFolder(userDir() + "lang/");
     size_t size = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &size));
+    char* text = loadSettingsFile(&size);
     if (!text) { // a first start: the system's language
         const char* forced = SDL_getenv("CR_UI_LANG"); // (tests)
         uitext::setLanguage(forced && *forced ? std::string(forced) : uitext::systemLanguage());
@@ -875,7 +944,7 @@ void applyUiLanguage(App& app) {
 
 void loadMix(App& app) {
     size_t size = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &size));
+    char* text = loadSettingsFile(&size);
     if (text) {
         int* fields[4] = {&app.mix.master, &app.mix.music, &app.mix.effects, &app.mix.voice};
         const char* keys[4] = {"master=", "music=", "effects=", "voice="};
@@ -963,7 +1032,7 @@ std::string settingsText(const App& app) {
 void saveMix(const App& app) {
     if (!app.persist) return;
     std::string error;
-    if (!crstorage::replaceFile(settingsPath(), settingsText(app), &error)) SDL_Log("settings: %s", error.c_str());
+    if (!crstorage::replaceFile(settingsPath(), withoutOverrides(settingsText(app)), &error)) SDL_Log("settings: %s", error.c_str());
 }
 
 } // namespace crapp

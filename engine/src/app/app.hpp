@@ -2047,6 +2047,8 @@ void scriptFieldScroll(App& app, float x, float y, int frames);
 void applyMix(App& app);
 std::string userDir();
 std::string settingsPath();
+bool settingOverridesFromArgs(int argc, char** argv, std::string& bad); // --set <key>=<value>: false, `bad`, when malformed
+char* loadSettingsFile(size_t* size); // settings.ini with --set's settings in it (SDL_free it), null with neither
 void loadMix(App& app);
 bool seenFlag(const App& app, int f);
 void markSeen(App& app, int f);
