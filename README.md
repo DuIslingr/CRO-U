@@ -116,8 +116,8 @@ Inside it, one folder per release you have (the downloads come with these folder
 - `--game <file or folder>` puts any one copy (an `.ipa` or `.app`, the APK and OBB or an `.xapk`, a Vita folder or
   dump) into the game folder as the setup does, once, then starts; `--prepare --game <...>` does that alone, with no
   window, printing `progress <0-1> <text>` lines - RecompLauncher's setup step. Run again with that copy in place, it
-  says `Already set up` and changes nothing. Exit codes: 0 set up (or already), 1 failed (`wrong-input game ...`
-  when it isn't a copy), 2 no copy given and none set up, 3 cancelled.
+  says `Already set up` and changes nothing. Exit codes: 0 set up (or already), 1 failed, 2 no copy given with none
+  set up or the pick isn't a copy (`wrong-input game ...`), 3 cancelled.
 
 If nothing is found, the program tells you where it looked; put the files in and choose *Look
 again* - no restart needed. All four ports (CR1:U, CRO-U, CR2-U,

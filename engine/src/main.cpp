@@ -286,7 +286,7 @@ SDL_AppResult runPrepare(const char* copy) {
     }
     std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
     std::fflush(stdout);
-    if (!copy) std::exit(2); // (nothing set up and no copy given: the arguments were short)
+    if (!copy || notACopy) std::exit(2); // (no copy given with none set up, or the pick isn't one: a bad argument)
     return SDL_APP_FAILURE;
 }
 
@@ -302,8 +302,8 @@ void printHelp() {
         "  --translation <folder>   a fan translation's files\n"
         "  --game <copy>            put this copy (.ipa, .app, Vita dump or archive, APK + OBB) in place, then start\n"
         "  --prepare --game=<copy>  only put it in place, without a window: 'progress <0-1> <text>' lines, then\n"
-        "                           exit 0 set up (or already), 1 failed ('wrong-input game ...': not a copy),\n"
-        "                           2 no copy given and none set up, 3 cancelled\n\n"
+        "                           exit 0 set up (or already), 1 failed, 2 no copy given with none set up or\n"
+        "                           the pick isn't a copy ('wrong-input game ...'), 3 cancelled\n\n"
         "Where saves and settings go (default: user/ beside the program, else the per-user folder)\n"
         "  --portable               user/ beside the program\n"
         "  --per-user               the per-user folder\n"
