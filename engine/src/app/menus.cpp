@@ -1939,6 +1939,7 @@ void campOpenPage(App& app, int i, bool sound) {
         return;
     }
     if (sound) menuSound(app, se::kChoose);
+    c.facesStay = false;
     c.anim = 0;
     c.member = 0;
     c.statusView = 0;
@@ -1989,6 +1990,10 @@ void campBack(App& app) {
         if (c.phase == App::Camp::Entries) { campCloseEntries(app); return; } // (0x1d's -1: the plate list again)
         if (c.phase == App::Camp::List) { c.phase = App::Camp::Slot, c.equipHow = 1; return; }
         if (c.phase == App::Camp::Slot) { c.phase = App::Camp::Member; return; }
+        // (CampMainPrc 6 left the face boards - window 2 - on for Equip and Status, and CampMain 9 puts
+        // only the others on again for them: Items' and Genes' come back with WinDispOn(2, -240), these
+        // stay; 1.0.0 decomp 64690-64715, 64795-64825. metastigma's fork, PR #19)
+        c.facesStay = true;
         c.pageOut = 1;
         return;
     case App::Camp::Status:
@@ -1997,6 +2002,7 @@ void campBack(App& app) {
             c.statusView = 0;
             return;
         }
+        c.facesStay = true; // (as Equip's)
         c.pageOut = 1;
         return;
     case App::Camp::Genes:
@@ -2220,6 +2226,7 @@ void stepCamp(App& app) {
         c.anim = 0;
         campTrackPhase(c);
     }
+    if (c.page == App::Camp::Main && c.facesStay && c.anim >= 4) c.facesStay = false; // (the main page's others in)
     stepCampScroll(app);
     ++c.mark;
     if (c.notice && app.dialogue.empty()) { // the message closed: on to what was asked (CampMain 2)
@@ -3433,7 +3440,7 @@ void drawCamp(App& app) {
     const float outA = main ? out : c.pageOut ? 1.0f : std::clamp((float(c.anim - 1) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f);
     // The face boards (window 2): the main screen's and every member choice's (CampMainPrc 0's 3,
     // the Equip and Status pages keep them from the main screen); off once a member is chosen
-    const float faceOut = main ? std::max(1 - ease, leave)
+    const float faceOut = main ? (c.facesStay ? leave : std::max(1 - ease, leave))
                           : items ? std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)))
                           : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e // (off as a member is chosen, on with Back)
                           : c.phase == App::Camp::Member ? 0.0f : out;

@@ -609,6 +609,7 @@ struct App {
         // Back from a page to the main page (CampMainPrc's last states, then CampMain 9): frames since the page's
         // windows began going, 0 none - the main page's come back once they have gone (campPageOutFrames)
         int pageOut = 0;
+        bool facesStay = false; // Back from Equip / Status: the face boards never went, so they don't come in again (CampMain 9)
         // The Items page's states (CampMainPrc 0): the one left takes its windows off, the next puts its own on a
         // frame or two later (campPhaseEase); phaseT counts frames since the change (100: settled)
         Page shownPage = Main;
