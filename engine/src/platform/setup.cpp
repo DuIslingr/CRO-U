@@ -789,9 +789,12 @@ bool mergeInto(const std::string& from, const std::string& to) {
         [](void* user, const char* parent, const char* name) -> SDL_EnumerationResult {
             Ctx& c = *static_cast<Ctx*>(user);
             const std::string p = std::string(parent) + name, t = c.to + name;
-            if (isDir(p) && isDir(t)) c.ok = mergeInto(withSlash(p), t);
+            std::error_code ec;
+            const bool link = std::filesystem::is_symlink(std::filesystem::u8path(t), ec); // (a link: replaced, not merged through)
+            if (!link && isDir(p) && isDir(t)) c.ok = mergeInto(withSlash(p), t);
             else {
-                if (exists(t)) SDL_RemovePath(t.c_str());
+                if (link || isDir(t)) removeTree(t);
+                else if (exists(t)) SDL_RemovePath(t.c_str());
                 c.ok = SDL_RenamePath(p.c_str(), t.c_str());
             }
             return c.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
