@@ -257,7 +257,12 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     SDL_RemovePath(doneFile.c_str()); // (not done until this run is)
     if (progress) progress("Checking your copy ...", 0); // (before the setup's steps: a start's window opens here)
     cr::SetupResult got;
-    if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) return -1;
+    if (!cr::importCopy(crSetupGame(), copy, folder, got, why, notACopy, progress)) {
+        // (a pick that isn't a copy changed nothing: the setup there before is still set up - the launcher
+        // reads prepared.txt for that. Found in CR1-U's review of the same change)
+        if (notACopy && !was.empty()) crstorage::replaceFile(doneFile, was, nullptr);
+        return -1;
+    }
     std::string error;
     if (!crstorage::replaceFile(doneFile, identity, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
     SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy, got.ios.c_str(), got.android.c_str(), got.vita.c_str());
