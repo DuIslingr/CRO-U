@@ -50,7 +50,8 @@ void main() {
     vUV = aUV;
     vColor = aColor;
     gl_Position = uMvp * vec4(aPos, 1.0);
-    if (uDepthAnchor.y > 0.0 && gl_Position.w > uDepthAnchor.y) gl_Position.z = uDepthAnchor.x * gl_Position.w;
+    if (uDepthAnchor.y > 0.0 && gl_Position.w > uDepthAnchor.y) // (squeezed behind it, not flattened: mesh.vert)
+        gl_Position.z = (uDepthAnchor.x + (gl_Position.z / gl_Position.w - uDepthAnchor.x) * (1.0 / 64.0)) * gl_Position.w;
 }
 )";
 

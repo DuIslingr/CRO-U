@@ -15,7 +15,10 @@ void main() {
     vUV = aUV;
     vColor = aColor;
     gl_Position = pc.matrix * vec4(aPos, 1.0);
-    if (pc.anchorW > 0.0 && gl_Position.w > pc.anchorW) gl_Position.z = pc.anchorDepth * gl_Position.w;
+    // (behind its anchor, a figure's depth is squeezed into a thin slab just behind it - 1/64 of the way it
+    // was - not flattened onto it: its parts keep their order among themselves, no flicker where they overlap)
+    if (pc.anchorW > 0.0 && gl_Position.w > pc.anchorW)
+        gl_Position.z = (pc.anchorDepth + (gl_Position.z / gl_Position.w - pc.anchorDepth) * (1.0 / 64.0)) * gl_Position.w;
 #ifdef SCENE
     vCur = gl_Position;
     vPrev = pc.prevMatrix * vec4(aPrevPos, 1.0);
