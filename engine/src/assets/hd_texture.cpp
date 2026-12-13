@@ -6,6 +6,7 @@
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
 #include "bcdec/bcdec.h" // (iOrange's block-compression decoder: MIT / Unlicense)
+#include "platform/atomic_file.hpp"
 
 #include <algorithm>
 
@@ -92,7 +93,9 @@ bool saveRawImage(const std::string& path, const Image& img) {
     put32(out, uint32_t(img.height));
     put32(out, (img.alphaOnly ? 1u : 0u) | uint32_t(img.storage) << 1);
     out.insert(out.end(), img.rgba.begin(), img.rgba.end());
-    return SDL_SaveFile(path.c_str(), out.data(), out.size());
+    // (staged and renamed into place: SDL_SaveFile writes in place and ignores a failed close, so a cut-short
+    // file would stand - and --export-textures skips any file already there)
+    return crstorage::replaceFile(path, std::string(out.begin(), out.end()));
 }
 
 namespace {
@@ -253,7 +256,7 @@ bool savePngImage(const std::string& path, const Image& img) {
     chunk.insert(chunk.end(), text.begin(), text.end());
     putBe32(chunk, crc32Of(chunk.data() + 4, chunk.size() - 4));
     png.insert(png.begin() + 33, chunk.begin(), chunk.end());
-    return SDL_SaveFile(path.c_str(), png.data(), png.size());
+    return crstorage::replaceFile(path, std::string(png.begin(), png.end())); // (staged: as saveRawImage)
 }
 
 bool loadHdImage(const std::string& dir, const Image& original, Image& out, std::string* why) {

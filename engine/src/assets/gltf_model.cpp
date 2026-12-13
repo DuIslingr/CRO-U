@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "cgltf/cgltf.h"
+#include "platform/atomic_file.hpp" // (its <filesystem> brings std::quoted: ours is called as cr::quoted)
 #include "scene/pose.hpp"
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
@@ -303,7 +304,7 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         for (const auto& [k, v] : materialOf) again |= k.first == appearance;
         if (again) name += "_t" + std::to_string(texture); // (still "cr_mat_<i>...": the same appearance)
         const float colour[4] = {1, 1, 1, m.diffuse[3] > 0.004f ? m.diffuse[3] : 1.0f};
-        std::string s = "{\"name\":" + quoted(name) + ",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + nums(colour, 4);
+        std::string s = "{\"name\":" + cr::quoted(name) + ",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + nums(colour, 4);
         if (texture >= 0 && size_t(texture) < model.textures.size()) s += ",\"baseColorTexture\":{\"index\":" + std::to_string(texture) + "}";
         s += ",\"metallicFactor\":0,\"roughnessFactor\":1}";
         if (m.blended()) s += ",\"alphaMode\":\"BLEND\"";
@@ -471,7 +472,7 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         }
         if (channels.empty()) continue;
         st.channels += int(channels.size());
-        animations.push_back("{\"name\":" + quoted(a.name.empty() ? "action " + std::to_string(ai + 1) : a.name) + ",\"samplers\":[" +
+        animations.push_back("{\"name\":" + cr::quoted(a.name.empty() ? "action " + std::to_string(ai + 1) : a.name) + ",\"samplers\":[" +
                              joined(samplers) + "],\"channels\":[" + joined(channels) + "]}");
         ++st.animations;
     }
@@ -497,7 +498,10 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
     glb.insert(glb.end(), json.begin(), json.end());
     u32(uint32_t(w.bin.size())), u32(0x004E4942);
     glb.insert(glb.end(), w.bin.begin(), w.bin.end());
-    if (!SDL_SaveFile(path.c_str(), glb.data(), glb.size())) return fail(error, std::string("can't write ") + path + ": " + SDL_GetError());
+    // (staged and renamed into place: SDL_SaveFile writes in place and ignores a failed close, so a cut-short
+    // GLB would stand - and a later export skips any file already there)
+    std::string why;
+    if (!crstorage::replaceFile(path, std::string(glb.begin(), glb.end()), &why)) return fail(error, "can't write " + path + ": " + why);
     st.bytes = glb.size();
     if (stats) *stats = st;
     return true;
