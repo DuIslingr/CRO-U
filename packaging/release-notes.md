@@ -1,53 +1,74 @@
-# CRO-U v0.7.4
+# CRO-U v0.7.5
 
-A fix and feature release for [v0.7.3](https://github.com/DuIslingr/CRO-U/releases/tag/v0.7.3): the port's menus in nine languages, fan translations as a language of their own, and fixes for
-three of metastigma's reports. Everything in the v0.7.x notes still applies.
+A feature and fix release for [v0.7.4](https://github.com/DuIslingr/CRO-U/releases/tag/v0.7.4): RecompLauncher
+support, the r/decomps community's standards for ports (your files beside the program, `--help`, a flag for
+every setting), SDL 3.5.0 on every platform, and metastigma's reports #13 - #20 and fork fixes. Everything in
+the v0.7.x notes still applies.
+
+## Changed
+
+- **Your files go beside the program.** Saves (`data.dat`), `settings.ini` and the log now go in a `user/`
+  folder next to `chaosrings` (next to the `.AppImage` file on Linux), so a copy of the folder is a copy of
+  everything. The first start copies, never moves, the saves and settings from the profile folder the
+  earlier releases used, so nothing is lost and an older release still finds them there. Where the program's
+  folder can't be written, and on macOS, iOS and Android, the profile folder is used as before.
+  `--portable`, `--per-user` and `--user-dir <folder>` choose for one run. The README's folder table has the
+  details.
+- **Linux: the `.tar.gz` is the main download**, the AppImage beside it.
+- **SDL 3.5.0 on every platform**, built from source, so every system gets the same controller support
+  (Windows has had it since the Flydigi Vader 4 Pro fix, [#4](https://github.com/DuIslingr/CRO-U/issues/4)).
+- **Android:** the app's version now follows the release (it said 0.5.0 since v0.5.0, so updaters such as
+  Obtainium offered the same update forever).
 
 ## New
 
-- **Menu Language** ([#10](https://github.com/DuIslingr/CRO-U/issues/10)): the port's own text
-  (its Options, the first start's setup and the Vita save import) now comes in Japanese, French,
-  German, Spanish, Chinese (simplified and traditional), Korean and Russian, as well as English.
-  *Options > Game > Menu Language*; Auto, the default, follows the game's text language. The
-  translations are gettext catalogs in `engine/lang/`; a `.po` dropped into a `lang/` folder in the
-  game or profile folder is read in place of the built-in one, without building anything.
-- **Fan translations** ([#11](https://github.com/DuIslingr/CRO-U/issues/11)): a translation of the
-  game's text, put into `translation/` in the game folder, appears as a language of its own after the
-  game's eight, e.g. "Русский (fan translation)" in *Options > Game > Language*. Nothing is
-  replaced, and a message the translation lacks shows in English. It can be the translated `sys.evt`
-  and area `.evt` files (and any redrawn `.gxt`) from the Vita's `cro.psarc` in `translation/ru/`, a
-  rePatch folder with the whole translated `cro.psarc`, or the `.7z` / `.rar` / `.zip` either comes
-  in, dropped into `translation/` and unpacked on the next start. The README has the details.
-- **Camera Cutout: Black Bars.** A third choice besides Avoid and Ignore: the whole picture boxed
-  inside the screen's safe area, the rest black.
+- **RecompLauncher:** the port can be installed and started from
+  [RecompLauncher](https://recomplauncher.com/game/cro-u). Its Easy Setup takes any one copy of the
+  game (the iPad `.ipa`, the Android APK or `.xapk`, or a Vita dump: its folder, `.vpk`, `.zip`, `.rar` or `.7z`), and the game, saves and log all
+  live in the launcher's own folder. Every download carries the `recomplauncher.json` it reads. Started any
+  other way, nothing changes. Thanks to Xarishark, whose pull request this builds on.
+- **`--help`** lists every command-line flag. **`--set <key>=<value>`** sets any `settings.ini` setting for
+  one run (saved only if you then change it in Options), **`--width` / `--height`** the window's size.
+- **Options > Graphics > Text Outline:** Fixed (the default) draws one smooth outline around the text;
+  Original keeps the game's eight offset copies, which darken where fades overlap.
+- **Quit Game** ([#16](https://github.com/DuIslingr/CRO-U/issues/16)): a row on Options' first page, and
+  an Exit plate on the title that asks first (desktop).
+- **A gamepad hides the mouse cursor**; moving or clicking the mouse brings it back.
 
 ## Fixed
 
-- **Vieg is seen on the paddle wheel** ([#9](https://github.com/DuIslingr/CRO-U/issues/9)): on the
-  ship, after the fade-in he climbs the wheel and stands on it for "Made it onboard somehow." and
-  again after the camera's pan. The ship's waves were drawn over him; the figures are now drawn in
-  one queue by draw order, as the original draws them.
-- **Vieg's leg no longer disappears into the bed** ([#12](https://github.com/DuIslingr/CRO-U/issues/12)):
-  running into furniture in a painted room, the forward leg of his stride went behind the piece's
-  front and was cut off, so he looked as if he stepped onto or into the bed. A figure is now hidden
-  by furniture in front of its body, not by furniture only its limbs reach behind. The original
-  has the same glitch; this is a deliberate departure from it.
-- **Android: the game no longer sits under the camera notch** with Camera Cutout on Avoid. SDL
-  reports the safe area only from Android 11, and on 11 - 14 can lose it as the window goes
-  fullscreen; the port now also asks Android for the cutout itself.
-- **Russian letters are no longer spaced out.** The Japanese fonts the game uses draw Cyrillic a
-  full character cell wide; Russian now comes from the system's proportional font (Noto Sans,
-  Segoe UI, Arial, Roboto ...) when the game's font draws it that way.
-- **Puzzle rooms:** the touch pad holds taps on the blocks off only while the pad is shown, as the
-  original does.
-- **Linux, AMD:** FSR 4 about 0.3 ms faster at 4K on RADV.
+- **Steam Deck:** the window title no longer shows the map and camera status in play, which looked like
+  stray text over the screen; it is now just "Chaos Rings Omega".
+- **No window flash at start** ([#13](https://github.com/DuIslingr/CRO-U/issues/13)): the window opens in
+  its saved mode instead of flashing a small window first.
+- **The Status portrait is whole again** ([#14](https://github.com/DuIslingr/CRO-U/issues/14)), and the
+  first staff roll's "The End." is drawn.
+- **F11 / Alt+Enter** ([#15](https://github.com/DuIslingr/CRO-U/issues/15)) switch fullscreen for the
+  session only; Options' choice is what is saved.
+- **Options look as the original's** ([#17](https://github.com/DuIslingr/CRO-U/issues/17)): white and
+  grey rows under keys or a pad, the light-cyan gauge, the fill easing to the knob.
+- **The scene effects scroll with the painting** ([#18](https://github.com/DuIslingr/CRO-U/issues/18)):
+  the sea, snow, fireflies, ash, magma and the elevator and shaft walls sit where the original has them.
+- **Fan language names** ([#19](https://github.com/DuIslingr/CRO-U/issues/19)) fit their row: "Русский",
+  with "(fan translation)" only when the game has that language too.
+- **Voice Volume** ([#20](https://github.com/DuIslingr/CRO-U/issues/20)) plays its sample line for a key's
+  or pad's step, not only a click. **Scenarios** on the Vita layout: the black bands reach the screen's
+  edges, from the title and the Camp, and the TIME and OZ digits are no longer cut.
+- **Menu fades** have no hairline seams (a line ran through every Options row).
+- **UI art stays smooth with the Sharp texture filter**, which now applies to the world only.
+- **Battles:** looping moves blend back to their start instead of snapping each loop (wings, weapons).
+  The Camp's windows, the battle menus and the HUD move smoothly between the game's 20 Hz steps.
+- **Camp:** Back from Equip or Status leaves the face boards where they are, as the original does.
+- **Vieg no longer flickers** where his tabard and belt overlap. The fix for his leg in the bed
+  ([#12](https://github.com/DuIslingr/CRO-U/issues/12)) is kept.
+- **Setup:** a broken or tiny `.ipa` no longer crashes it, and a cleanup never follows a link out of the
+  game's folder.
 
-### Thanks to metastigma
+### Thanks
 
-[metastigma](https://github.com/metastigma) reported #9 - #12 with the shots and the Vita3K
-recordings that pinned them down, asked for the menus in every language, and wrote the Russian
-Options' wording (CRO-U-metastigma PR #51). The other menu translations are machine translations
-not yet reviewed by native speakers; corrections are welcome.
+[metastigma](https://github.com/metastigma) reported #13 - #20, and their fork is where the gradient,
+Text Outline, cursor, Scenarios, smoothing and face-board fixes come from. Xarishark wrote the
+RecompLauncher support.
 
 ## Downloads
 
