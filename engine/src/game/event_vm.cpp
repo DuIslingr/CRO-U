@@ -70,7 +70,9 @@ struct EventRunner::Vm {
     // GetEval: prefix expression tree (operator table at 0xd3a20)
     int32_t eval(int depth = 0) {
         if (depth > 64) { error = "expression too deep"; return 0; }
+        if (!error.empty()) return 0; // (a read past the end gives op 0, two operands each: stop, not 2^64 calls)
         const uint8_t op = u8();
+        if (!error.empty()) return 0;
         auto sub = [&] { return eval(depth + 1); };
         switch (op) {
         case 0: { int32_t a = sub(), b = sub(); return a == b; }
@@ -84,11 +86,13 @@ struct EventRunner::Vm {
         case 7: { int32_t a = sub(), b = sub(); return a || b; }
         case 8: { int32_t a = sub(), b = sub(); return a ^ b; }
         case 9: return !sub();
-        case 10: { int32_t a = sub(), b = sub(); return a + b; }
-        case 11: { int32_t a = sub(), b = sub(); return b - a; }
-        case 12: { int32_t a = sub(), b = sub(); return a * b; }
-        case 13: { int32_t a = sub(), b = sub(); return a ? b / a : 0; }
-        case 14: { int32_t a = sub(), b = sub(); return a ? b % a : 0; }
+        // (32-bit wrap, as the ARM's add / sub / mul; INT32_MIN / -1 wraps too and % -1 is 0 - no
+        // overflow, no trap on x86)
+        case 10: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(a) + uint32_t(b)); }
+        case 11: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(b) - uint32_t(a)); }
+        case 12: { int32_t a = sub(), b = sub(); return int32_t(uint32_t(a) * uint32_t(b)); }
+        case 13: { int32_t a = sub(), b = sub(); return !a ? 0 : a == -1 ? int32_t(0u - uint32_t(b)) : b / a; }
+        case 14: { int32_t a = sub(), b = sub(); return !a || a == -1 ? 0 : b % a; }
         case 16: return int32_t(u32());
         case 17: return result;
         case 18: { // rand (FUN_00022bdc): _get_random(n) on the game's one stream - Ohm's milk tier
@@ -331,7 +335,11 @@ bool EventRunner::step(EventHost* host) {
             break;
         case 1: { // Gosub
             const uint32_t to = vm.u32();
-            if (vm.calls.size() < 64) vm.calls.push_back(vm.pc);
+            if (!vm.error.empty()) break;
+            // (a Gosub that can't keep its way back - 64 deep - or open its PushBP frame - bp's 34 - is an
+            // error, not a jump: Return would go to the wrong place, PopBP read past bp)
+            if (vm.calls.size() >= 64 || (vm.pendingFrame && vm.bpIndex + 1 >= 34)) { vm.error = "gosub too deep"; break; }
+            vm.calls.push_back(vm.pc);
             if (vm.pendingFrame) { ++vm.bpIndex; vm.pendingFrame = false; }
             vm.pc = to;
             break;
@@ -358,6 +366,7 @@ bool EventRunner::step(EventHost* host) {
             if (!c || ++vm.loopCount[at] > (host ? kFrameLoopCap : kInstantLoopCap)) {
                 vm.pc = to;
                 vm.loops.pop_back();
+                vm.loopCount.erase(at); // (entered again later, it counts afresh)
             }
             break;
         }
@@ -483,6 +492,7 @@ bool EventRunner::step(EventHost* host) {
         case 17: case 59: { // Warp / Warp2
             uint16_t w[6];
             for (auto& x : w) x = vm.u16();
+            if (!vm.error.empty()) break; // (cut short: no warp from half its operands)
             if (w[0] == 0xFC19) break; // return to title: not handled here
             WarpRequest& r = res.warp;
             if (w[0] == 0xFFFD) {
@@ -537,7 +547,7 @@ bool EventRunner::step(EventHost* host) {
             if (n >= 1) {
                 state.frmScene = file.sceneOffset(n);
                 Vm::Scene s;
-                state.frmRecord = vm.scene(s) ? uint32_t(s.first) : 0;
+                state.frmRecord = vm.scene(s) && s.count ? uint32_t(s.first) : 0; // (an empty scene: no record, as FrmJmp's)
             }
             break;
         }

@@ -1,4 +1,5 @@
 #include "game/save.hpp"
+#include "game/shop.hpp"
 #include "game/stage_tables.hpp"
 #include "platform/atomic_file.hpp"
 
@@ -95,13 +96,14 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
     out.game.wornInBag = false; // until its line says so
     std::string line;
     std::getline(in, line);
-    int parts = 0, partyLines = 0, placeLines = 0;
+    int parts = 0, placeLines = 0;
+    std::array<bool, kCharacters> partyRead{};                      // records whose line parsed
+    std::array<std::array<bool, 4>, kCharacters> genesMissing{};    // (older saves end before the plates)
     while (std::getline(in, line)) {
         std::istringstream l(line);
         std::string key;
         l >> key;
         parts += key == "flags" || key == "vars" || key == "items" || key == "oz" || key == "noencounters" || key == "walkexp";
-        partyLines += key == "party";
         if (key == "area") l >> out.area;
         else if (key == "map") l >> out.map;
         else if (key == "pos") l >> out.pos[0] >> out.pos[1] >> out.pos[2];
@@ -148,9 +150,8 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
                 for (int& sd : m.seeds) // seed points and gene plates (older saves end before them)
                     if (!(l >> sd)) sd = 0;
                     else sd = std::clamp(sd, 0, kMaxSeedPoints);
-                const PartyMember fresh = newParty()[size_t(c)];
-                for (int k = 0; k < 4; ++k)
-                    if (!(l >> m.genes[k])) m.genes[k] = fresh.genes[k];
+                for (int k = 0; k < 4; ++k) // (missing: the record's start plates, filled in below for its scenario)
+                    if (!(l >> m.genes[k])) m.genes[k] = 0, genesMissing[size_t(c)][size_t(k)] = true;
                     else if (m.genes[k] < 0 || m.genes[k] > 9999) m.genes[k] = 0;
                 for (int& b : m.boosts)
                     if (!(l >> b)) b = 0;
@@ -158,6 +159,7 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
                 if (!(l >> m.start)) m.start = -1; // older saves: the record's own start (fixed below)
                 else m.start = std::clamp(m.start, 1, kMaxLevel);
                 out.game.party[size_t(c)] = m;
+                partyRead[size_t(c)] = true;
             }
         }
         else if (key == "scenario_genes") out.game.scenarioGenes = true;
@@ -171,10 +173,15 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
             while (l >> kv) {
                 const size_t eq = kv.find('=');
                 if (eq == std::string::npos) continue;
-                const int k = std::atoi(kv.c_str()), v = std::atoi(kv.c_str() + eq + 1);
+                // (checked: atoi's out-of-range is undefined; a bag's counts stay 0..99 - a damaged
+                // huge one would overflow the +1s that add to it - the vars keep any 32-bit value)
+                auto num = [](const char* p) {
+                    return int(std::clamp<long long>(std::strtoll(p, nullptr, 10), INT32_MIN, INT32_MAX));
+                };
+                const int k = num(kv.c_str()), v = num(kv.c_str() + eq + 1);
                 if (key == "vars") out.game.vars[k] = v;
-                else if (key == "otherbag") out.game.otherBag[k] = v;
-                else out.game.items[k] = v;
+                else if (key == "otherbag") out.game.otherBag[k] = std::clamp(v, 0, kMaxItemCount);
+                else out.game.items[k] = std::clamp(v, 0, kMaxItemCount);
             }
         } else if (key == "noencounters") {
             for (size_t r = 0; r < out.game.noEncounters.size(); ++r) {
@@ -198,14 +205,18 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
     }
     // (every line ends in a newline, and a save of any version has these six and all the party, in
     // this file's order or the Vita import's: boxes and what follows it aren't in the import's)
-    if (out.area < 0 || out.area >= kNumAreas || out.map < 0 || out.map >= kNumMaps || !lastLineWhole || parts < 6 || partyLines < kCharacters) return fail("incomplete save");
+    const bool wholeParty = std::all_of(partyRead.begin(), partyRead.end(), [](bool b) { return b; }); // (each record parsed, not just named)
+    if (out.area < 0 || out.area >= kNumAreas || out.map < 0 || out.map >= kNumMaps || !lastLineWhole || parts < 6 || !wholeParty) return fail("incomplete save");
     ensureStartingGenes(out.game); // saves from before genes were kept
     { // saves from before the start level was kept: each record's own (0..2 are the scenario's block in play)
         const Party fresh = newParty();
         const int sc = std::clamp(out.game.scenario, 0, kScenarios - 1);
-        for (int c = 0; c < kCharacters; ++c)
-            if (out.game.party[size_t(c)].start < 1)
-                out.game.party[size_t(c)].start = fresh[size_t(c < 3 ? 4 + 3 * sc + c : c)].start;
+        for (int c = 0; c < kCharacters; ++c) {
+            const PartyMember& own = fresh[size_t(c < 3 ? 4 + 3 * sc + c : c)];
+            if (out.game.party[size_t(c)].start < 1) out.game.party[size_t(c)].start = own.start;
+            for (int k = 0; k < 4; ++k) // (and its plates, the same way: not scenario 0's for a scenario 1 save)
+                if (genesMissing[size_t(c)][size_t(k)]) out.game.party[size_t(c)].genes[k] = own.genes[k];
+        }
     }
     out.leader = std::clamp(out.leader, 0, 3);
     out.game.oz = std::clamp(out.game.oz, 0, 9999999);

@@ -86,7 +86,7 @@ void BattleRules::setupParty(const GameState& gs, const ItemTable& items, int) {
     bag_.assign(48, 0);
     purse = gs.oz;
     for (const auto& [item, count] : gs.items) {
-        if (count > 0 && ((item >= kFirstAbility && item <= kLastSkill) || (item >= 474 && item <= 500))) known_.push_back(item);
+        if (count > 0 && ((item >= kFirstAbility && item <= kLastSkill) || isPlate(item))) known_.push_back(item); // (every plate to 504: chk_dead's GetItmCnt)
         if (item >= 21 && item <= 47) bag_[size_t(item)] = std::max(count, 0);
     }
     // btl_prty_init: the scenario's pair (records 0..2), the second away while flag 0xfed + s holds
@@ -517,7 +517,8 @@ void BattleRules::enemyChoice(int enemy, bool asPair, Entry& e, const BattleActi
         return;
     }
     const int c = a->cls + 1; // the kind: attacks 8-10 (and -1), genes 11 / 13 / 14, items 12
-    e.kind = c < 16 && ((1 << c) & 0xe01) ? kCmdAttack : c < 16 && ((1 << c) & 0xd000) ? kCmdGene
+    const bool inMask = c >= 0 && c < 16; // (a class below -1 in the data: no negative shift)
+    e.kind = inMask && ((1 << c) & 0xe01) ? kCmdAttack : inMask && ((1 << c) & 0xd000) ? kCmdGene
            : c == 13                     ? kCmdItem
                                          : kCmdGene;
     e.target = aiTarget(*a, enemy);
@@ -790,6 +791,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             if (fresh.kind == kCmdNone) continue;
             e = fresh;
         }
+        bool againQueued = false; // (dropped again if this go is cancelled for want of MP or the item)
         if (e.repeats > 1 && outcome() == 0) { // btlque_make_que: the entry stays for another go
             Entry again = e;
             --again.repeats;
@@ -798,7 +800,10 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             // 234 / 239 / 243 repeats are the same action over
             if (e.actors[0] >= 2 && e.action != 207 && monsterField(f[size_t(e.actors[0])], 0x3e) > 1) again.rechoose = true;
             queue_.insert(queue_.begin() + std::ptrdiff_t(next_), again);
+            againQueued = true;
         }
+        // a cancelled first go takes its repeats with it: they are marked paid, so they'd run free
+        auto dropAgain = [&] { if (againQueued) queue_.erase(queue_.begin() + std::ptrdiff_t(next_)); };
         for (int& a : e.actors) // the fallen don't act
             if (a >= 0 && !f[size_t(a)].alive()) a = -1;
         if (e.actors[0] < 0) std::swap(e.actors[0], e.actors[1]);
@@ -856,6 +861,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
         }
         if (e.kind == kCmdItem && e.actors[0] < 2 && e.item >= 21 && e.item <= 47 && !bag_.empty()) {
             if (bag_[size_t(e.item)] <= 0) {
+                dropAgain();
                 out.cancelled = true, out.message = 57080;
                 return true;
             }
@@ -867,6 +873,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             for (int k : e.actors)
                 if (k >= 0) enough &= f[size_t(k)].mp >= cost;
             if (!enough) {
+                dropAgain();
                 out.cancelled = true, out.message = 57081;
                 return true;
             }
@@ -1056,7 +1063,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
                             self.amount = floored(k, self.amount);
                             if (self.amount > 0) breakEvent(e.actors[0], 2, t);
                             u.hp = std::max(0, u.hp - self.amount);
-                            if (infiniteHp()) u.hp = u.hpMax;
+                            if (k < 2 && infiniteHp()) u.hp = u.hpMax; // (the cheat is the party's: not a monster's Risk Breaker)
                             if (u.hp == 0 && u.status[kStatusEndure]) u.status[kStatusEndure] = 0, u.hp = 1;
                             if (u.hp == 0) { // btlcalc_chk_dead
                                 self.fell = true;
@@ -1195,6 +1202,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
                 tf.hp = 1;
             }
             if (!direct && storyKeepsUp(t) && tf.hp == 0) tf.hp = 1; // (0x290: Olgar can't fall)
+            if (h.revived && !(before == 0 && tf.hp > 0)) h.revived = false; // (a revive a story rule held back raises nobody)
             if (h.type == kHitCritical || h.critical) breakEvent(breakBy, 8, t); // (que +0xab: a critical the triangle relabelled, or that didn't land)
             if (before > 0 && tf.hp == 0) { // btlcalc_chk_dead
                 h.fell = true;
@@ -1208,6 +1216,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
                     const bool expUp = member(161), ozUp = member(162);
                     expGained += tf.exp + (expUp ? tf.exp / 5 : 0);
                     ozGained += tf.oz + (ozUp ? tf.oz / 5 : 0) + tf.stolen; // what it stole comes back
+                    ozRecovered += tf.stolen;
                     tf.stolen = 0;
                     fallRewards(t, e.actors, !reflected);
                 }
@@ -1280,7 +1289,7 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
                     self.amount = floored(k, self.amount);
                     if (self.amount > 0) breakEvent(e.actors[0], 2, firstTarget_);
                     u.hp = std::max(0, u.hp - self.amount);
-                    if (infiniteHp()) u.hp = u.hpMax;
+                    if (k < 2 && infiniteHp()) u.hp = u.hpMax; // (the party's cheat only)
                     if (self.amount > 0 && u.hp > 0) autoGuard(k);
                     out.hits.push_back(self);
                 }
@@ -1307,8 +1316,11 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             c.target = e.actors[0];
             c.target2 = e.actors[1];
             c.action = monsterField(f[size_t(counterBy)], 0xb8);
-            if (!actions.get(c.action)) c.action = attackAction(counterBy);
-            queue_.insert(queue_.begin() + std::ptrdiff_t(next_), c);
+            // (a member's row has none: its attack; a monster's row names its own - an enemy's character is
+            // -1, so attackAction has no species for it: without a valid one the counter goes unqueued)
+            if (!actions.get(c.action) && counterBy < 2) c.action = attackAction(counterBy);
+            if (actions.get(c.action))
+                queue_.insert(queue_.begin() + std::ptrdiff_t(next_), c);
         }
         catchUpBreak();
         firstTarget_ = -1;
@@ -1364,6 +1376,12 @@ void BattleRules::endRound() {
         // btlcalc_chk_dead(fighter, 0, i, 99) for every changed HP: an enemy felled by poison pays as
         // one felled by a blow - its EXP and Oz (161 / 162), what it stole, its item / gene / plate
         // (the drops' level average from the party standing: the queue's actors are stale here)
+        if (i < 2 && before > 0 && x.hp == 0) { // a member felled here: chk_dead's cleanup as for a blow
+            for (int& s : x.status) s = 0;      // (statuses, its element, the guard; a fall ends pair mode)
+            x.element = 0;
+            x.guarding = false;
+            pair = false;
+        }
         if (i >= 2 && before > 0 && x.hp == 0) {
             for (int& s : x.status) s = 0;
             x.guarding = false;
@@ -1372,6 +1390,7 @@ void BattleRules::endRound() {
                 auto member = [&](int skill) { return pair ? has(0, skill) || has(1, skill) : has(soloMember_, skill); };
                 expGained += x.exp + (member(161) ? x.exp / 5 : 0);
                 ozGained += x.oz + (member(162) ? x.oz / 5 : 0) + x.stolen;
+                ozRecovered += x.stolen;
                 x.stolen = 0;
                 const int who[2] = {f[0].alive() ? 0 : (f[1].alive() ? 1 : -1), pair && f[1].alive() ? 1 : -1};
                 fallRewards(i, who);
@@ -1508,6 +1527,7 @@ void BattleRules::defeatEnemies() {
             tf.rewarded = true;
             expGained += tf.exp;
             ozGained += tf.oz + tf.stolen;
+            ozRecovered += tf.stolen;
             tf.stolen = 0;
             fallRewards(t, actors);
         }
@@ -1539,7 +1559,7 @@ std::vector<int> BattleRules::applyRewards(GameState& gs) const {
     for (int item : stolen) gs.items[item] = std::min(kMaxItemCount, gs.items[item] + 1);
     for (int item : learned) gs.items[item] = std::max(1, gs.items[item]);
     if (won) {
-        addOz(gs, ozGained * (doubleOz ? 2 : 1));
+        addOz(gs, ozTotal()); // (calc 36 doubles the earnings, not the stolen Oz come back)
         for (int item : drops) gs.items[item] = std::min(kMaxItemCount, gs.items[item] + 1);
     }
     return levelled;

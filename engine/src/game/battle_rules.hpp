@@ -251,7 +251,10 @@ public:
     int expGained = 0, ozGained = 0;
     int purse = 0;               // the party's Oz at the start (calc 10 takes from it)
     int ozStolen = 0;            // what the enemies took
+    int ozRecovered = 0;         // the part of ozGained that is stolen Oz come back (not doubled)
     bool doubleExp = false, doubleOz = false; // calcs 35 / 36 (Paradise Apples)
+    // the Oz the battle pays out: its earnings, doubled by calc 36, and what was stolen back as it was
+    int ozTotal() const { return (ozGained - ozRecovered) * (doubleOz ? 2 : 1) + ozRecovered; }
     // Options' Cheats (the port's own): the pair's HP never drops (the numbers still show), its MP never paid,
     // the pair's blows fell what they hit, the EXP won multiplied
     bool cheatHp = false, cheatMp = false, cheatOneHit = false, cheatBreak = false; // (cheatBreak: the Break the pair's, full)
