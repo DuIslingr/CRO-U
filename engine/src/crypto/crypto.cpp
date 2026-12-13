@@ -190,7 +190,7 @@ template <typename Hash>
 void hmacOf(Hash hash, size_t outLen, const uint8_t* src, size_t size, const uint8_t* key, size_t keyLen, uint8_t* out) {
    uint8_t k[64] = {};
    if (keyLen > 64) hash(key, keyLen, k);
-   else std::memcpy(k, key, keyLen);
+   else if (keyLen) std::memcpy(k, key, keyLen); // (an empty key may come as a null pointer: memcpy's undefined then)
    std::vector<uint8_t> inner(64 + size), outer(64 + outLen);
    for (int i = 0; i < 64; ++i) inner[size_t(i)] = k[i] ^ 0x36, outer[size_t(i)] = k[i] ^ 0x5c;
    if (size) std::memcpy(&inner[64], src, size);
