@@ -64,6 +64,8 @@ def parse_action(d, pos):
                         vals = []
                         for i in range(comps):
                             sz = VALUE_SIZE[(fmt >> (2 * i)) & 3]
+                            if s.p + sz > len(s.d):  # (cut short: not a smaller number from fewer bytes)
+                                raise ValueError(f"component {i} of a key needs {sz} bytes at {s.p}, the stream has {len(s.d)}")
                             vals.append(int.from_bytes(s.d[s.p:s.p + sz], "little", signed=True) if sz else None)
                             s.p += sz
                     keys.append((t, flags, fmt, tuple(vals)))

@@ -125,12 +125,16 @@ def size_ratio(a, b):
     return min(A[a]['ninstr'], B[b]['ninstr']) / max(A[a]['ninstr'], B[b]['ninstr'], 1)
 
 
+held = {}  # --check: anchors withdrawn (b -> a), kept out of the later anchor stages
+
+
 def anchor(keyf, why, min_sim=0.0):
     ka, kb = unique_keys(A, keyf), unique_keys(B, keyf)
+    held_a = set(held.values())
     n = 0
     for k, a in ka.items():
         b = kb.get(k)
-        if not b or a in a2b or b in b2a:
+        if not b or a in a2b or b in b2a or b in held or a in held_a:
             continue
         if '--cross' in sys.argv:
             ok = size_ratio(a, b) >= 0.4
@@ -146,18 +150,22 @@ def shared_names(f):
 
 
 ext = lambda f: tuple(f['ext'])
+strings_key = lambda f: tuple(sorted(set(f['strings']))) or None
 report = []
 report.append(('name', anchor(shared_names, 'name')))
 check = '--check' in sys.argv
 cross = '--cross' in sys.argv
-held = {}
 if check:
+    # (the string anchors first too, so the sample holds both kinds; the held pairs then stay out of every
+    # later anchor stage - only the propagation can find them again)
+    report.append(('strings', anchor(strings_key, 'strings', 0.3)))
     for i, (b, a) in enumerate(sorted(b2a.items())):
         if i % 2 == 0 and how[b] in ('name', 'strings'):
             held[b] = a
             del a2b[a], b2a[b], how[b]
 report.append(('instructions', anchor(lambda f: f['mn'] if f['ninstr'] >= 12 else None, 'instructions')))
-report.append(('strings', anchor(lambda f: tuple(sorted(set(f['strings']))) or None, 'strings', 0.3)))
+if not check:
+    report.append(('strings', anchor(strings_key, 'strings', 0.3)))
 report.append(('imports', anchor((lambda f: ext(f) if len(ext(f)) >= 3 else None) if cross else
                                  (lambda f: (ext(f), f['blocks']) if len(ext(f)) >= 2 else None), 'imports', 0.4)))
 report.append(('constants', anchor(lambda f: tuple(sorted(set(f['consts']))) if len(set(f['consts'])) >= 2 else None,
@@ -274,7 +282,9 @@ def global_round(thr, margin, min_instr):
         if b in b2a or B[b]['ninstr'] < min_instr:
             continue
         k = B[b]['ninstr'].bit_length()
-        cands = [a for kk in (k - 1, k, k + 1) for a in by_len.get(kk, [])]
+        # (power-of-two buckets: --cross's 0.4 size ratio reaches two away - 31 against 64 -; score() checks it exactly)
+        reach = 2 if cross else 1
+        cands = [a for kk in range(k - reach, k + reach + 1) for a in by_len.get(kk, [])]
         if cross:  # alike in size and sharing a constant, string or import
             fb = B[b]
             kb = set(fb['consts']) | set(fb['strings']) | set(fb['ext'])
@@ -354,7 +364,10 @@ with open(sys.argv[3], 'w', encoding='utf-8') as out:
 print(f'named: {len(A)} functions; stripped: {len(B)} functions')
 for k, v in report:
     print(f'  {k:14s} {v}')
-print(f'matched {len(b2a)} ({100 * len(b2a) / len(B):.1f}% of the stripped build); propagation rounds {rounds}')
+if B:
+    print(f'matched {len(b2a)} ({100 * len(b2a) / len(B):.1f}% of the stripped build); propagation rounds {rounds}')
+else:
+    print('no eligible functions in the stripped build: nothing to match')
 print(f'call edges between matched functions that agree: {agree}/{total} ({100 * agree / max(total, 1):.1f}%)')
 if check:
     right = sum(b2a.get(b) == a for b, a in held.items())

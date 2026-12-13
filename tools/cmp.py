@@ -16,9 +16,15 @@ NODE_SIZE = {0: 32, 1: 40}
 
 
 def parse(data):
+    if len(data) < 32:
+        raise ValueError(f"{len(data)} bytes: shorter than the 32-byte header")
     tree, nv, np_, nn = struct.unpack_from("<Ihhh", data, 0)
     if tree not in NODE_SIZE:
         raise ValueError(f"unknown tree type {tree}")
+    if min(nv, np_, nn) < 0:
+        raise ValueError(f"negative counts: {nv} vertices, {np_} polygons, {nn} nodes")
+    if 32 + 12 * nv + 32 * np_ + NODE_SIZE[tree] * nn > len(data):  # (slices would come back short, not fail)
+        raise ValueError(f"{nv} vertices, {np_} polygons and {nn} nodes don't fit in {len(data)} bytes")
     p = 32
     verts = [struct.unpack_from("<3f", data, p + 12 * i) for i in range(nv)]
     p += 12 * nv

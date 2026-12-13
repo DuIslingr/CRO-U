@@ -71,7 +71,8 @@ public class ExportFeatures extends GhidraScript {
         Memory mem = currentProgram.getMemory();
         BasicBlockModel bbm = new BasicBlockModel(currentProgram);
         int n = 0;
-        try (PrintWriter w = new PrintWriter(out, "UTF-8")) {
+        PrintWriter w = new PrintWriter(out, "UTF-8"); // (its errors: checked after closing, below)
+        try {
             FunctionIterator it = currentProgram.getFunctionManager().getFunctions(true);
             while (it.hasNext() && !monitor.isCancelled()) {
                 Function f = it.next();
@@ -125,6 +126,12 @@ public class ExportFeatures extends GhidraScript {
                     }
                     // movw rX, #lo / movt rX, #hi building an address: neither half is a constant
                     String mnem = ins.getMnemonicString().split("\\.")[0];
+                    if (!mnem.equals("movt") && !mnem.equals("movw")) // (anything else writing rX ends its movw's half:
+                        for (Object o : ins.getResultObjects())       // a later movt doesn't pair with it)
+                            if (o instanceof ghidra.program.model.lang.Register) {
+                                movwAt.remove(((ghidra.program.model.lang.Register) o).getName());
+                                movwLo.remove(((ghidra.program.model.lang.Register) o).getName());
+                            }
                     if ((mnem.equals("movt") || mnem.equals("movw")) && ins.getNumOperands() == 2) {
                         String reg = ins.getDefaultOperandRepresentation(0);
                         Object[] imm = ins.getOpObjects(1);
@@ -162,7 +169,10 @@ public class ExportFeatures extends GhidraScript {
                          ninstr, blocks, json(mn.toString().trim()), list(calls), list(strings), String.join(",", consts));
                 ++n;
             }
+        } finally {
+            w.close();
         }
+        if (w.checkError()) throw new java.io.IOException("ExportFeatures: writing " + out + " failed");
         println("ExportFeatures: " + n + " functions -> " + out);
     }
 }

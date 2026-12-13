@@ -32,7 +32,7 @@ OPS = {
     63: ("Vita3f", ""), 64: ("Vita40", ""), 65: ("Vita41", ""), 67: ("Vita43", ""), 68: ("Vita44", ""),
     71: ("VitaLogoLoad", "hh"), 72: ("VitaLogoShow", "hhhh"), 73: ("Vita49", "hh"), 74: ("VitaLogoShow0", "hhhh"),
 }
-END = {0, 2, 10}  # no fall-through (Return, Abort, Goto)
+END = {0, 2, 10, 11}  # no fall-through (Return, Abort, Goto, Break - PrcEvnt's Break jumps always)
 
 # expression operators: name, operand kinds ('e' sub-expression, 'i' i32, 'a' u32 address, 'b' u8)
 EXPR = {
@@ -52,8 +52,11 @@ class Error(Exception):
 class Evt:
     def __init__(self, data):
         self.d = data
+        if len(data) < 48: raise Error(f"{len(data)} bytes: shorter than the 48-byte header")
         self.hdr = struct.unpack_from("<12I", data, 0)
         s0, s1 = self.hdr[0], self.hdr[1]
+        if not (48 <= s0 <= s1 <= len(data)) or self.hdr[2] > len(data):
+            raise Error(f"entry tables {s0:#x}..{s1:#x}..{self.hdr[2]:#x} outside the {len(data):#x}-byte file")
         self.entries = list(struct.unpack_from(f"<{max(0, s1 - s0) // 4}I", data, s0))
         # The last entry of table 0 is a sentinel pointing at itself. Table 1 (EvrStart) runs
         # from header[1] up to the first code byte; the code follows it.
@@ -65,19 +68,20 @@ class Evt:
         self.entries2 = t1[:max(0, first_code - s1) // 4]
 
     def u8(self, p):
-        if p >= len(self.d): raise Error(f"read past end at {p:#x}")
+        if p < 0 or p >= len(self.d): raise Error(f"read outside the file at {p:#x}")
         return self.d[p]
 
     def u16(self, p):
-        if p + 2 > len(self.d): raise Error(f"read past end at {p:#x}")
+        if p < 0 or p + 2 > len(self.d): raise Error(f"read outside the file at {p:#x}")
         return struct.unpack_from("<H", self.d, p)[0]
 
     def u32(self, p):
-        if p + 4 > len(self.d): raise Error(f"read past end at {p:#x}")
+        if p < 0 or p + 4 > len(self.d): raise Error(f"read outside the file at {p:#x}")
         return struct.unpack_from("<I", self.d, p)[0]
 
-    def expr(self, p, assign=False):
+    def expr(self, p, assign=False, depth=0):
         """Returns (text, next position)."""
+        if depth > 64: raise Error(f"expression nested too deep at {p:#x}")  # (the VM's GetEval limit)
         op = self.u8(p)
         p += 1
         if op not in EXPR: raise Error(f"bad expression op {op} at {p - 1:#x}")
@@ -86,7 +90,7 @@ class Evt:
         args = []
         for k in kinds:
             if k == "e":
-                t, p = self.expr(p)
+                t, p = self.expr(p, depth=depth + 1)
                 args.append(t)
             elif k == "i":
                 args.append(str(struct.unpack("<i", struct.pack("<I", self.u32(p)))[0]))
@@ -138,6 +142,7 @@ class Evt:
                 if flags & 1: args.append(("img", self.u16(p))); p += 2
                 for bit in (4, 0x20, 8):
                     if flags & bit:
+                        if p < 0 or p + 6 > len(self.d): raise Error(f"Tex2d block {bit:#x} cut short at {p:#x}")
                         args.append((f"{bit:#x}", struct.unpack_from("<3h", self.d, p))); p += 6
         return name, args, targets, p
 
@@ -160,21 +165,31 @@ def check(paths):
     from collections import Counter
     bad_ops = Counter()
     for path in paths:
-        e = Evt(open(path, "rb").read())
+        try:
+            e = Evt(open(path, "rb").read())
+        except Error as ex:
+            print(f"{path.split('/')[-1]:16s} not an event file: {ex}")
+            total_bad += 1
+            continue
         code = {}
         ok = bad = 0
-        for i, ent in enumerate(e.entries):  # table 1 (EvrStart: menu/shop/battle callbacks) is short; not checked
-            if ent == 0 or ent >= len(e.d): continue
-            try:
-                code.update(e.walk(ent))
-                ok += 1
-            except Error as ex:
-                bad += 1
-                msg = str(ex)
-                bad_ops[msg.split(" at ")[0]] += 1
-        # every jump target must be an instruction start
-        starts = set(code)
-        misaligned = sum(1 for ins in code.values() for t in ins[2] if t not in starts)
+        # both tables: the scripts, and EvrStart's (menu / shop / battle callbacks)
+        for table, ents in (("script", e.entries), ("evrstart", e.entries2)):
+            for i, ent in enumerate(ents):
+                if ent == 0: continue  # (the sentinel; any other offset past the end is reported by the read)
+                try:
+                    code.update(e.walk(ent))
+                    ok += 1
+                except Error as ex:
+                    bad += 1
+                    msg = str(ex)
+                    bad_ops[f"{table}: {msg.split(' at ')[0]}"] += 1
+        # no decoded instruction may start inside another's bytes (a jump into an operand decodes as
+        # code of its own: every target is a start by construction, so the targets alone can't tell)
+        misaligned = 0
+        order = sorted(code)
+        for a, b in zip(order, order[1:]):
+            misaligned += b < code[a][3]
         print(f"{path.split('/')[-1]:16s} entries ok {ok:4d} bad {bad:3d}  insns {len(code):6d}  misaligned targets {misaligned}")
         total_ok += ok; total_bad += bad
     print(f"total entries ok {total_ok}, bad {total_bad}")

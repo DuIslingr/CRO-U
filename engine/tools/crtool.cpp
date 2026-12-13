@@ -9,6 +9,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <random>
 #include <set>
 
 #include "assets/animation.hpp"
@@ -49,17 +52,19 @@
 namespace {
 
 int mctInfo(int argc, char** argv) {
+    int failed = 0; // (each file inspected; the status says whether any failed)
     for (int i = 2; i < argc; ++i) {
         std::vector<uint8_t> data;
         cr::Image img;
         cr::MctInfo info;
         std::string err;
-        if (!cr::readFile(argv[i], data)) { std::printf("FAIL %s: cannot read\n", argv[i]); continue; }
+        if (!cr::readFile(argv[i], data)) { std::printf("FAIL %s: cannot read\n", argv[i]); ++failed; continue; }
         const bool ok = cr::decodeMct(data, img, &info, &err);
+        failed += !ok;
         std::printf("%s %s: id=%d %dx%d %s%s %s\n", ok ? "ok  " : "FAIL", argv[i], info.texId, info.width,
                     info.height, cr::mctFormatName(info.format), info.compressed ? " lzw" : "", err.c_str());
     }
-    return 0;
+    return failed ? 1 : 0;
 }
 
 int mctRaw(const char* in, const char* out) {
@@ -111,7 +116,7 @@ int check(const char* dir) {
 
 struct ModelCheck {
     bool verbose = false;
-    int packages = 0, failed = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0;
+    int packages = 0, failed = 0, unread = 0, notModels = 0, meshes = 0, triangles = 0, skinned = 0; // (failed counts unread)
     int unsupportedPrims = 0, unpairedSkins = 0, vbIbMismatch = 0;
     int texById = 0, texByIndex = 0, texMissing = 0, untextured = 0;
 };
@@ -121,7 +126,11 @@ SDL_EnumerationResult SDLCALL checkModel(void* user, const char* dirname, const 
     const size_t len = std::strlen(fname);
     if (len < 4 || SDL_strcasecmp(fname + len - 4, ".bin") != 0) return SDL_ENUM_CONTINUE;
     std::vector<uint8_t> data;
-    if (!cr::readFile(std::string(dirname) + fname, data)) return SDL_ENUM_CONTINUE;
+    if (!cr::readFile(std::string(dirname) + fname, data)) { // (unread: a failure, not "not a model")
+        ++st->failed, ++st->unread;
+        std::printf("FAIL %s: cannot read\n", fname);
+        return SDL_ENUM_CONTINUE;
+    }
     if (!cr::isModelPackage(data)) {
         ++st->notModels;
         return SDL_ENUM_CONTINUE;
@@ -165,13 +174,15 @@ int effects(const char* dir) {
     if (!cr::readFile(std::string(dir) + "/eff.bin", f) || f.size() < 8) { std::fprintf(stderr, "no eff.bin\n"); return 1; }
     uint32_t first = 0;
     std::memcpy(&first, f.data(), 4);
+    if (first > f.size() || first % 8) { std::fprintf(stderr, "eff.bin: table end %u not within / aligned\n", first); return 1; }
     const int n = int(first / 8);
     int bad = 0;
     for (int i = 0; i < n; ++i) {
         uint32_t off = 0, size = 0;
         std::memcpy(&off, &f[size_t(i) * 8], 4);
         std::memcpy(&size, &f[size_t(i) * 8 + 4], 4);
-        if (size == 0 || off + size > f.size()) { std::printf("effect %2d: empty\n", i); continue; }
+        if (size == 0) { std::printf("effect %2d: empty\n", i); continue; }
+        if (off > f.size() || size > f.size() - off) { std::printf("effect %2d: %u bytes at %u past the end\n", i, size, off); ++bad; continue; }
         std::vector<uint8_t> blob(f.begin() + off, f.begin() + off + size);
         cr::Model m;
         std::string err;
@@ -247,7 +258,10 @@ SDL_EnumerationResult SDLCALL matAnimModel(void* user, const char* dirname, cons
 }
 int matanim(const char* dir) {
     MatAnim st;
-    SDL_EnumerateDirectory(dir, matAnimModel, &st);
+    if (!SDL_EnumerateDirectory(dir, matAnimModel, &st)) {
+        std::fprintf(stderr, "cannot list %s: %s\n", dir, SDL_GetError());
+        return 1;
+    }
     std::printf("packages %d: %d with material actions (%d colour, %d texture motion), %d with visibility tracks, %d with lights\n",
                 st.packages, st.withRef, st.colour, st.uv, st.visModels, st.lightModels);
     for (const auto& [k, n] : st.lightKinds)
@@ -371,19 +385,19 @@ int npcLoads(const char* dirArg) {
     const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
     const char* trialsEnv = std::getenv("CR_TRIALS");
     const int trials = trialsEnv ? std::atoi(trialsEnv) : 200;
-    uint32_t seed = 12345;
-    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return seed; };
+    std::mt19937 rng(12345); // (seeded: reproducible; an LCG's low bits - flag 0 of each word - alternate)
+    auto rnd = [&]() { return uint32_t(rng()); };
+    int incomplete = 0; // trials stopped by the step budget with nothing loaded yet
     for (int area = 0; area < cr::kNumAreas; ++area) {
         cr::EventFile ef;
         std::vector<uint8_t> raw;
         if (!ef.load(dir, area) || !cr::readFile(dir + cr::kAreaEventFile[area], raw)) continue;
         std::vector<int> loads;
         std::vector<std::pair<int, bool>> reads;
-        cr::setEventTrace([&](size_t pc, int op) {
-            if (op != 51 || pc + 3 > raw.size()) return;
-            const int id = raw[pc + 1] | raw[pc + 2] << 8;
-            if (id >= 501 && id <= 512) loads.push_back(id);
-        });
+        struct LoadHost : cr::EventHost { // NpcMdlRead's row as the VM resolved it (65535: the running NPC's own)
+            std::vector<int>* loads = nullptr;
+            void loadNpc(int id) override { if (id >= 501 && id <= 512) loads->push_back(id); }
+        };
         std::vector<std::pair<int, int>> varReads;
         cr::setVarTrace([&](int var, int32_t v) {
             for (const auto& r : varReads)
@@ -410,9 +424,12 @@ int npcLoads(const char* dirArg) {
                 varReads.clear();
                 cr::EventRunner r;
                 if (!r.startAt(ef, entry, n, gs, area, map)) return;
-                cr::EventHost host; // does nothing, so the script goes on past warps, messages and battles
-                for (int k = 0; k < 20000 && r.step(&host); ++k) {}
-                if (loads.empty()) continue;
+                LoadHost host; // does nothing else, so the script goes on past warps, messages and battles
+                host.loads = &loads;
+                bool finished = false;
+                for (int k = 0; k < 20000; ++k)
+                    if (!r.step(&host)) { finished = true; break; }
+                if (loads.empty()) { incomplete += !finished; continue; }
                 std::string key = std::string(what) + std::to_string(n);
                 for (int id : loads) key += "," + std::to_string(id);
                 if (!seen.insert(key).second) return;
@@ -434,20 +451,21 @@ int npcLoads(const char* dirArg) {
         for (int k = 0; k < 9; ++k)
             if (const uint32_t e = ef.returnEntry(k))
                 for (int map = cr::kAreaFirstMap[area]; map < nextMap; ++map) run("evrstart", k, e, map);
-        cr::setEventTrace(nullptr);
         cr::setFlagTrace(nullptr);
         cr::setVarTrace(nullptr);
     }
+    if (incomplete) std::printf("%d trials ran out of steps before loading anything (not counted as no-load runs)\n", incomplete);
     return 0;
 }
 
 // music <dataHD>: every track decoded whole - frames and a hash of the PCM (system vs bundled FAAD2)
 int music(const char* dirArg) {
     const std::string dir = std::string(dirArg) + (dirArg[std::strlen(dirArg) - 1] == '/' ? "" : "/");
-    int ok = 0;
+    int ok = 0, selected = 0;
     const int only = std::getenv("CR_MUSIC_TRACK") ? std::atoi(std::getenv("CR_MUSIC_TRACK")) : -1;
     for (int t = 0; t < cr::kBgmTracks; ++t) {
         if (only >= 0 && t != only) continue;
+        ++selected;
         int64_t frames = 0;
         uint64_t hash = 0;
         std::string err;
@@ -457,8 +475,8 @@ int music(const char* dirArg) {
                         (unsigned long long)hash);
         } else std::printf("track %2d: %s\n", t, err.c_str());
     }
-    std::printf("%d of %d tracks decoded\n", ok, cr::kBgmTracks);
-    return ok ? 0 : 1;
+    std::printf("%d of %d tracks decoded\n", ok, selected);
+    return selected && ok == selected ? 0 : 1; // (every track asked for)
 }
 
 int models(const char* dir, bool verbose) {
@@ -468,7 +486,7 @@ int models(const char* dir, bool verbose) {
         std::fprintf(stderr, "cannot list %s: %s\n", dir, SDL_GetError());
         return 1;
     }
-    std::printf("model packages: %d parsed, %d failed (%d other .bin files)\n", st.packages - st.failed,
+    std::printf("model packages: %d parsed, %d failed (%d other .bin files)\n", st.packages - (st.failed - st.unread),
                 st.failed, st.notModels);
     std::printf("meshes: %d (%d skinned), triangles: %d, unsupported index buffers: %d, unpaired skins: %d, "
                 "packages with vb/ib count mismatch: %d\n",
@@ -548,11 +566,13 @@ int anims(const char* dir, const char* only) {
     std::printf("standalone animations: %d files ok, %d failed, %d actions\n", files, fileFail, actions);
 
     int posed = 0, nanPoses = 0, blowups = 0, models = 0, withAnim = 0;
+    bool onlyFailed = only != nullptr; // (one model asked for: it must be there and load)
     for (const auto& f : st.binFiles) {
         if (only && f != std::string(only) + ".bin") continue;
         std::vector<uint8_t> d;
         cr::Model m;
         if (!cr::readFile(base + f, d) || !cr::isModelPackage(d) || !cr::loadModelPackage(d, m, nullptr, false)) continue;
+        onlyFailed = false;
         ++models;
         // Built-in actions plus standalone <name>e*.mca files
         const std::string stem = f.substr(0, f.size() - 4);
@@ -602,7 +622,8 @@ int anims(const char* dir, const char* only) {
     }
     std::printf("models: %d, with fitting animations: %d; poses evaluated: %d, NaN poses: %d, "
                 "meshes whose bounds grew >3x: %d\n", models, withAnim, posed, nanPoses, blowups);
-    return fileFail || nanPoses ? 1 : 0;
+    if (onlyFailed) std::printf("FAIL %s.bin: not found or not a loadable model package\n", only);
+    return fileFail || nanPoses || onlyFailed ? 1 : 0;
 }
 
 struct MapCheck {
@@ -683,12 +704,13 @@ int events(const char* dirArg, bool verbose) {
                 if (r.warp.valid) {
                     ++warps;
                     const int toArea = r.warp.area < 0 ? area : r.warp.area;
-                    const bool known = r.warp.map < cr::kNumMaps && toArea < cr::kNumAreas;
+                    const bool here = r.warp.map == -1 || r.warp.map == -98; // (this map again: no index)
+                    const bool known = here || (r.warp.map >= 0 && r.warp.map < cr::kNumMaps && toArea >= 0 && toArea < cr::kNumAreas);
                     badTarget += !known;
                     if (verbose)
                         std::printf("  %s map %3d trigger %4d -> area %2d map %3d (%s) at (%.1f %.1f %.1f) %g deg\n",
                                     cr::kAreaEventFile[area], map, n.id, toArea, r.warp.map,
-                                    known ? cr::kMapCollisionFile[r.warp.map] : "?", r.warp.pos[0], r.warp.pos[1],
+                                    here ? "same map" : known ? cr::kMapCollisionFile[r.warp.map] : "?", r.warp.pos[0], r.warp.pos[1],
                                     r.warp.pos[2], r.warp.angleDegrees);
                 } else {
                     ++noWarp;
@@ -713,22 +735,26 @@ int trace(const char* dirArg, int area, int script, int map) {
     cr::EventFile ef;
     std::string err;
     if (!ef.load(dir, area, &err)) { std::printf("%s\n", err.c_str()); return 1; }
+    if (!ef.scriptEntry(script)) { std::printf("no script %d in area %d\n", script, area); return 1; }
     cr::setEventTrace([](size_t pc, int op) { std::printf("%zx %d\n", pc, op); });
     cr::GameState gs;
     cr::EventResult r;
+    bool finished = true;
     if (std::getenv("CR_TRACE_HOST")) { // with a do-nothing host: on past warps, messages and battles
         cr::EventRunner runner;
         cr::EventHost host;
+        finished = false;
         if (runner.start(ef, script, gs, area, map >= 0 ? map : cr::kAreaFirstMap[area]))
-            for (int k = 0; k < 20000 && runner.step(&host); ++k) {}
+            for (int k = 0; k < 20000; ++k)
+                if (!runner.step(&host)) { finished = true; break; }
         r = runner.result();
     } else
         r = cr::runEvent(ef, script, gs, area, map >= 0 ? map : cr::kAreaFirstMap[area]);
     cr::setEventTrace(nullptr);
-    std::printf("# %d instructions, %zu messages, warp %s%s%s\n", r.instructions, r.messages.size(),
+    std::printf("# %d instructions, %zu messages, warp %s%s%s%s\n", r.instructions, r.messages.size(),
                 r.warp.valid ? std::to_string(r.warp.map).c_str() : "none", r.error.empty() ? "" : ", error: ",
-                r.error.c_str());
-    return 0;
+                r.error.c_str(), finished ? "" : ", stopped at the 20000-step limit");
+    return r.error.empty() && finished ? 0 : 1;
 }
 
 // crtool npcs <dataHD> <area> <map>: the room's NPC / trigger list and what their scripts do
@@ -798,10 +824,13 @@ int obb(int argc, char** argv) {
             return 0;
         }
         std::set<std::string> ipad;
-        SDL_EnumerateDirectory(argv[5], [](void* u, const char*, const char* f) {
+        if (!SDL_EnumerateDirectory(argv[5], [](void* u, const char*, const char* f) {
             static_cast<std::set<std::string>*>(u)->insert(f);
             return SDL_ENUM_CONTINUE;
-        }, &ipad);
+        }, &ipad)) {
+            std::fprintf(stderr, "cannot list %s: %s\n", argv[5], SDL_GetError());
+            return 1;
+        }
         int onlyIpad = 0, onlyObb = 0;
         for (const std::string& n : ipad)
             if (!obbNames.count(n)) std::printf("iPad only: %s\n", n.c_str()), ++onlyIpad;
@@ -1018,8 +1047,9 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
     }
     cr::Model r = m;
     cr::GltfImportStats is;
-    if (!cr::applyGltfReplacement(r, path, &err, &is)) { std::fprintf(stderr, "import: %s\n", err.c_str()); return 1; }
-    if (!glb) SDL_RemovePath(path.c_str());
+    const bool imported = cr::applyGltfReplacement(r, path, &err, &is);
+    if (!glb) SDL_RemovePath(path.c_str()); // (ours, whether or not it imported; a .glb given stays)
+    if (!imported) { std::fprintf(stderr, "import: %s\n", err.c_str()); return 1; }
     std::printf("replacement: %d meshes, %d vertices, %d triangles, %d pictures of its own, %d joints off the skeleton\n", is.meshes,
                 is.vertices, is.triangles, is.newTextures, is.unmatchedJoints);
     auto skinAll = [](const cr::Model& mod, const cr::Action* a, float t, std::vector<float>& pts, std::vector<float>* uvs) {
@@ -1085,11 +1115,14 @@ int smooth(const char* dirArg, int level) {
     std::string dir = dirArg;
     if (dir.back() != '/') dir += '/';
     std::vector<std::string> files;
-    SDL_EnumerateDirectory(dir.c_str(), [](void* u, const char*, const char* f) {
+    if (!SDL_EnumerateDirectory(dir.c_str(), [](void* u, const char*, const char* f) {
         const size_t n = std::strlen(f);
         if (n > 4 && SDL_strcasecmp(f + n - 4, ".bin") == 0) static_cast<std::vector<std::string>*>(u)->push_back(f);
         return SDL_ENUM_CONTINUE;
-    }, &files);
+    }, &files)) {
+        std::fprintf(stderr, "cannot list %s: %s\n", dir.c_str(), SDL_GetError());
+        return 1;
+    }
     std::sort(files.begin(), files.end());
     int models = 0, problems = 0;
     long before = 0, after = 0, openBefore = 0, openAfter = 0;
@@ -1169,6 +1202,10 @@ int smooth(const char* dirArg, int level) {
                                     sb[at * 3 + 2], b.positions[at * 3], b.positions[at * 3 + 1], b.positions[at * 3 + 2]);
                     }
                     worstRest = std::max(worstRest, off / size);
+                    if (off / size > 0.01) { // (the rest pose skinned back more than 1% of the model's size off)
+                        std::printf("%s mesh %zu: smoothed rest pose off by %.2f%% of the size\n", f.c_str(), k, 100 * off / size);
+                        ++problems;
+                    }
                 }
             }
         }
@@ -1209,7 +1246,10 @@ int vitaAudio(const char* folder, const char* data220) {
         if (!a.open(dir + "/" + banks[b] + ".psarc", &err)) { std::printf("%s: %s\n", banks[b], err.c_str()); ++problems; continue; }
         std::vector<uint8_t> table;
         std::vector<std::pair<uint32_t, uint32_t>> clips;
-        if (data220 && cr::readFile(std::string(data220) + "/" + banks[b] + ".bin", table) && table.size() >= 8) {
+        if (data220 && !(cr::readFile(std::string(data220) + "/" + banks[b] + ".bin", table) && table.size() >= 8)) {
+            std::printf("%s: no 2.2.0 bank to compare with in %s\n", banks[b], data220); // (asked for: a problem)
+            ++problems;
+        } else if (data220) {
             const uint32_t first = uint32_t(table[0]) | uint32_t(table[1]) << 8 | uint32_t(table[2]) << 16 | uint32_t(table[3]) << 24;
             for (uint32_t k = 0; k + 8 <= first && k + 8 <= table.size(); k += 8) {
                 uint32_t v[2];
@@ -1232,10 +1272,13 @@ int vitaAudio(const char* folder, const char* data220) {
                 if (std::fabs(vs - is) > 0.05) ++lengthOff;
                 if (i % 7 == 0 && clips[i].second >= 2 && uint64_t(clips[i].first) + clips[i].second <= table.size()) {
                     for (int16_t s : pcm) vitaSq += double(s) * s / double(pcm.size());
-                    const int16_t* q = reinterpret_cast<const int16_t*>(&table[clips[i].first]);
+                    const uint8_t* q = &table[clips[i].first]; // (a clip may start at an odd offset: bytes, little-endian)
                     const size_t n = clips[i].second / 2;
                     double sq = 0;
-                    for (size_t k = 0; k < n; ++k) sq += double(q[k]) * q[k];
+                    for (size_t k = 0; k < n; ++k) {
+                        const int16_t v = int16_t(uint16_t(q[2 * k] | q[2 * k + 1] << 8));
+                        sq += double(v) * v;
+                    }
                     iosSq += sq / double(n);
                 }
             }
@@ -1335,10 +1378,22 @@ int vitaSfx(const char* folder, const char* ios) {
                         v.rate, v.channels, nb, best);
     }
     std::printf("against sndeff.bin: %d of %d alike (lowest correlation %.3f, sound %d)\n", same, compared, worst, worstAt);
-    return same == compared ? 0 : 1;
+    return compared && same == compared ? 0 : 1; // (nothing compared isn't a pass)
+}
+
+// a whole decimal int, or false (trailing characters, out of range, empty)
+bool parseInt(const char* s, int& out) {
+    char* end = nullptr;
+    errno = 0;
+    const long v = std::strtol(s, &end, 10);
+    if (end == s || *end || errno == ERANGE || v < INT32_MIN || v > INT32_MAX) return false;
+    out = int(v);
+    return true;
 }
 
 int main(int argc, char** argv) {
+    for (int i = 2; i < argc; ++i) // (the commands index a path's last character: an empty one would read before it)
+        if (!*argv[i]) { std::fprintf(stderr, "argument %d is empty\n", i); return 2; }
     if (argc >= 3 && std::strcmp(argv[1], "vitasfx") == 0) return vitaSfx(argv[2], argc > 3 ? argv[3] : nullptr);
     if (argc >= 3 && std::strcmp(argv[1], "vitaaudio") == 0) return vitaAudio(argv[2], argc > 3 ? argv[3] : nullptr);
     if (argc == 3 && std::strcmp(argv[1], "maps") == 0) return maps(argv[2]);
@@ -1361,8 +1416,15 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "obb") == 0) return obb(argc, argv);
     if (argc >= 3 && std::strcmp(argv[1], "vita") == 0) return vita(argv[2], argc > 3 ? argv[3] : nullptr);
     if (argc == 5 && std::strcmp(argv[1], "npcs") == 0) return npcs(argv[2], std::atoi(argv[3]), std::atoi(argv[4]));
-    if (argc >= 5 && std::strcmp(argv[1], "trace") == 0)
-        return trace(argv[2], std::atoi(argv[3]), std::atoi(argv[4]), argc > 5 ? std::atoi(argv[5]) : -1);
+    if (argc >= 5 && std::strcmp(argv[1], "trace") == 0) {
+        int area = 0, script = 0, map = -1;
+        if (!parseInt(argv[3], area) || area < 0 || area >= cr::kNumAreas || !parseInt(argv[4], script) || script < 0 ||
+            (argc > 5 && (!parseInt(argv[5], map) || map < -1 || map >= cr::kNumMaps))) {
+            std::fprintf(stderr, "trace: <area 0..%d> <script> [map 0..%d]\n", cr::kNumAreas - 1, cr::kNumMaps - 1);
+            return 2;
+        }
+        return trace(argv[2], area, script, map);
+    }
     if (argc >= 3 && std::strcmp(argv[1], "anims") == 0) return anims(argv[2], argc > 3 ? argv[3] : nullptr);
     if (argc >= 3 && std::strcmp(argv[1], "models") == 0)
         return models(argv[2], argc > 3 && std::strcmp(argv[3], "-v") == 0);
