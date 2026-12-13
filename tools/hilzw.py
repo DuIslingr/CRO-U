@@ -16,6 +16,8 @@ def _subblocks(buf, pos):
         pos += 1
         if n == 0:
             break
+        if pos + n > len(buf):  # (a block longer than what's left: cut short, not a shorter stream)
+            raise ValueError(f"LZW sub-block of {n} bytes at {pos - 1:#x} runs past the end ({len(buf):#x})")
         out += buf[pos:pos + n]
         pos += n
     return bytes(out), pos
@@ -57,11 +59,11 @@ def decode(buf, pos=0):
             entry = dict_[code]
             if prev is not None and len(dict_) < 4096:
                 dict_.append(prev + entry[:1])
-        elif prev is not None:
+        elif prev is not None and code == len(dict_):  # (KwKwK: only the very next code)
             entry = prev + prev[:1]
             dict_.append(entry)
         else:
-            raise ValueError(f"invalid LZW code {code} with empty prefix")
+            raise ValueError(f"invalid LZW code {code} ({len(dict_)} defined)")
 
         out += entry
         prev = entry

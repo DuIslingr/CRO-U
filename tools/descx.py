@@ -24,6 +24,9 @@ TYPE_NAMES = {0: "f32", 1: "fx16.16", 2: "u32", 3: "u16", 4: "u8", 5: "u16", 6: 
               7: "rgba8", 8: "rgb8", 9: "u8->int", 10: "u8->f32", 11: "u16->u32", 12: "u16->u32",
               13: "vec4?", 14: "records"}
 FIELD_READER = 0xa3750
+# the instructions modelled as writing their first operand (a predicated one leaves it unknown)
+WRITES = {"ldr", "ldrb", "ldrh", "ldrsh", "mov", "movw", "movt", "mvn", "add", "sub", "lsl", "lsr", "asr", "orr", "and",
+          "eor", "bic", "mul", "mla", "rsb", "uxtb", "sxth"}
 
 
 def load_binary(path):
@@ -94,6 +97,8 @@ def main():
     def show(v):
         if v is None:
             return "?"
+        if v[0] == "cond":  # a predicated store's: the value if it passed, else what was there
+            return f"{show(v[1])}|{show(v[2])}?"
         if v[0] == "const":
             return hex(v[1])
         if v[0] == "sp":
@@ -121,6 +126,10 @@ def main():
             if i > 64:
                 break
 
+    def store(off, v, cond):
+        # (a predicated store - streq ... - isn't known to happen: both outcomes kept, shown as uncertain)
+        mem[off] = ("cond", v, mem.get(off)) if cond else v
+
     for addr, op, args in lines:
         a = [x.strip() for x in re.split(r",(?![^\[]*\])", args.split("@")[0])] if args else []
         cond = op[-2:] in ("eq", "ne", "lt", "gt", "le", "ge", "hi", "ls", "lo", "hs", "mi", "pl") \
@@ -129,7 +138,8 @@ def main():
         try:
             if base == "ldr" and "[pc" in args:
                 lit = int(re.search(r"@ 0x([0-9a-f]+)", args).group(1), 16)
-                regs[a[0]] = ("const", rd32(lit))
+                w = rd32(lit)
+                regs[a[0]] = None if w is None else ("const", w)  # (outside the file: unknown, not const None)
             elif base in ("mov", "movw") and len(a) == 2:
                 v = val(a[1])
                 regs[a[0]] = v
@@ -157,7 +167,7 @@ def main():
                     b = regs.get(m.group(1))
                     off = int(m.group(2), 0) if m.group(2) else 0
                     if b and b[0] == "sp":
-                        mem[b[1] + off] = regs.get(a[0])
+                        store(b[1] + off, regs.get(a[0]), cond)
                 else:
                     m = re.match(r"\[(\w+),\s*(\w+)\]$", a[1])
                     if m:
@@ -168,9 +178,22 @@ def main():
                         elif x and y and y[0] == "sp" and x[0] == "const":
                             tgt = y[1] + x[1]
                         if tgt is not None:
-                            mem[tgt] = regs.get(a[0])
-            elif base == "stm" or base == "stmib":
-                pass
+                            store(tgt, regs.get(a[0]), cond)
+            elif base in ("stm", "stmia", "stmib"):  # stores to a known stack address, register by register
+                m = re.match(r"\s*(\w+)(!?),\s*\{([^}]*)\}", args.split("@")[0])
+                if m:
+                    names = []
+                    for part in m.group(3).split(","):
+                        part = part.strip()
+                        r = re.match(r"r(\d+)-r(\d+)$", part)
+                        names += [f"r{k}" for k in range(int(r.group(1)), int(r.group(2)) + 1)] if r else [part]
+                    b = regs.get(m.group(1))
+                    if b and b[0] == "sp":
+                        first = b[1] + (4 if base == "stmib" else 0)
+                        for k, n in enumerate(names):
+                            store(first + 4 * k, regs.get(n), cond)
+                        if m.group(2):
+                            regs[m.group(1)] = ("sp", b[1] + 4 * len(names))
             elif base == "bl":
                 target = int(re.search(r"0x([0-9a-f]+)", args).group(1), 16)
                 if target == FIELD_READER and regs.get("r2") and regs["r2"][0] == "sp":
@@ -182,7 +205,9 @@ def main():
                           "rsb", "uxtb", "sxth", "bic", "asr", "eor"):
                 if a:
                     regs[a[0]] = None
-        except (ValueError, IndexError, AttributeError):
+            if cond and a and base in WRITES:
+                regs[a[0]] = None  # (a predicated write may not have happened)
+        except (ValueError, IndexError, AttributeError, TypeError):
             if a:
                 regs[a[0]] = None
 

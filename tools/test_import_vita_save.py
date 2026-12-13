@@ -41,8 +41,14 @@ class ImportTests(unittest.TestCase):
     def test_cr3_truncation_and_bad_nibbles_rejected(self):
         with self.assertRaises(vita.InvalidSave):
             vita.cr3_json(encoded({"ok": True})[:-1])
+        # (the first pair made to decode to nibbles 0 and 123 - 0 * 16 + 123 is "{" - so only the nibble
+        # check can reject it: the rest still decodes to valid JSON)
+        bad = bytearray(encoded({"ok": True}, compressed=False))
+        key = b"mediavision"
+        bad[4] = ((0 ^ key[0]) - 1) & 255
+        bad[5] = ((123 ^ key[1]) - 1) & 255
         with self.assertRaises(vita.InvalidSave):
-            vita.cr3_json(struct.pack("<I", 2) + b"aa")
+            vita.cr3_json(bytes(bad))
 
     def test_cr3_nested_play_payload(self):
         doc = {"flags": [1, 2]}

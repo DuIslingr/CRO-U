@@ -139,7 +139,11 @@ def main():
             if zeros == 1 and d[off:off + 4] == b"MCA_":
                 actions += mca.parse_mca(d, off)
     parents, rest = tree
-    action = next(a for a in actions if len(a["segments"]) == len(parents))
+    # (segment i animates node i: one with more segments fits when the surplus ones are empty - pose.cpp's emptyTail)
+    action = next((a for a in actions if len(a["segments"]) >= len(parents)
+                   and not any(a["segments"][len(parents):])), None)
+    if action is None:
+        sys.exit(f"no action with {len(parents)} segments (surplus ones empty) for the {len(parents)} nodes")
     print(f"nodes={len(parents)} positions={len(vb)} bones={len(skin[0])} action duration={action['duration']}")
 
     # Triangle edges in position space
@@ -179,7 +183,7 @@ def main():
                     if tr["type"] == 1: Tn = eval_track(tr, t, 3)
                     elif tr["type"] == 5:
                         a = eval_track(tr, t, 3) * unit
-                        R = euler_xyz(a) if not reverse else euler_xyz(a[::-1]).T
+                        R = euler_xyz(a) if not reverse else euler_xyz(-a).T  # (Rz(-z)Ry(-y)Rx(-x) transposed = Rx*Ry*Rz)
                     elif tr["type"] == 11: Sn = eval_track(tr, t, 3)
                 m = np.eye(4); m[:3, :3] = R * Sn; m[:3, 3] = Tn
                 loc.append(m)
@@ -198,10 +202,14 @@ def main():
             vis = keep[E[:, 0]] & keep[E[:, 1]]
             anim_len = np.linalg.norm(pos[E[vis, 0]] - pos[E[vis, 1]], axis=1)
             ratio = anim_len / np.maximum(bind_len[vis], 1e-6)
+            if ratio.size == 0:  # (every cross-bone edge hidden at this time: nothing to measure)
+                worst.append(None)
+                continue
             moved = np.median(np.linalg.norm(pos[keep] - vb[keep], axis=1))
             worst.append((np.mean(np.abs(ratio - 1)), np.percentile(np.abs(ratio - 1), 90), moved))
         print(f"  {name:28} cross-bone stretch mean/p90 (vertex moved median) at 25/50/75%: " +
-              "  ".join(f"{m * 100:5.1f}%/{p * 100:5.1f}% ({mv:4.1f})" for m, p, mv in worst))
+              "  ".join("        n/a        " if w is None else f"{w[0] * 100:5.1f}%/{w[1] * 100:5.1f}% ({w[2]:4.1f})"
+                        for w in worst))
 
 
 if __name__ == "__main__":

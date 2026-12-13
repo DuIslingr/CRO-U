@@ -91,8 +91,8 @@ def decode_pixels(buf, w, h, fmt):
         if bits == 8:
             idx = np.frombuffer(buf, np.uint8, n, used)
         else:  # OES_compressed_paletted_texture: first texel in the high nibble
-            packed = np.frombuffer(buf, np.uint8, n // 2, used)
-            idx = np.stack([packed >> 4, packed & 15], -1).reshape(-1)
+            packed = np.frombuffer(buf, np.uint8, (n + 1) // 2, used)  # (an odd count: the last byte's high nibble)
+            idx = np.stack([packed >> 4, packed & 15], -1).reshape(-1)[:n]
         return pal[idx].reshape(h, w, 4)
     if name == "L8":
         l = np.frombuffer(buf, np.uint8, n).reshape(h, w)
@@ -104,7 +104,10 @@ def decode_pixels(buf, w, h, fmt):
         la = np.frombuffer(buf, np.uint8, n * 2).reshape(h, w, 2)
         return np.stack([la[..., 0]] * 3 + [la[..., 1]], -1)
     if name in ("PVRTC_RGBA_4", "PVRTC_RGB_4"):
-        return decode_pvrtc4(buf, w, h)
+        out = decode_pvrtc4(buf, w, h)
+        if name == "PVRTC_RGB_4":  # (no alpha of its own: opaque, whatever a translucent-mode block holds)
+            out[..., 3] = 255
+        return out
     raise NotImplementedError(name)
 
 
@@ -136,18 +139,19 @@ def decode_pvrtc4(buf, w, h):
         o = ((c >> opaque_bit) & 1).astype(bool)
         return np.where(o[..., None], opaque(c), transparent(c))
 
-    # colour A: low 16 bits (bit 0 is the modulation mode flag), colour B: high 16 bits
+    # colour A: low 16 bits (bit 0 is the modulation mode flag), colour B: high 16 bits. A translucent
+    # colour's 3-bit alpha is PVRTC's 4-bit one with a 0 appended (so 7 -> 14 -> 238, not 255)
     ca = colour(col, 15,
                 lambda c: np.stack([_expand((c >> 10) & 31, 5), _expand((c >> 5) & 31, 5),
                                     _expand(((c >> 1) & 15) << 1 | ((c >> 4) & 1), 5),
                                     np.full(c.shape, 255, np.uint8)], -1),
                 lambda c: np.stack([_expand((c >> 8) & 15, 4), _expand((c >> 4) & 15, 4),
-                                    _expand((c >> 1) & 7, 3), _expand((c >> 12) & 7, 3)], -1))
+                                    _expand((c >> 1) & 7, 3), _expand(((c >> 12) & 7) << 1, 4)], -1))
     cb = colour(col, 31,
                 lambda c: np.stack([_expand((c >> 26) & 31, 5), _expand((c >> 21) & 31, 5),
                                     _expand((c >> 16) & 31, 5), np.full(c.shape, 255, np.uint8)], -1),
                 lambda c: np.stack([_expand((c >> 24) & 15, 4), _expand((c >> 20) & 15, 4),
-                                    _expand((c >> 16) & 15, 4), _expand((c >> 28) & 7, 3)], -1))
+                                    _expand((c >> 16) & 15, 4), _expand(((c >> 28) & 7) << 1, 4)], -1))
 
     # Bilinearly upscale the A/B images; block colours sit at block centres (offset 2px)
     ys, xs = np.mgrid[0:h, 0:w]

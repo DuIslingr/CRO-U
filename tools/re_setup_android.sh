@@ -12,11 +12,18 @@ set -e
 R="$(cd "$(dirname "$0")/.." && pwd)"; T="$R/tools"; G="${GHIDRA:-/opt/ghidra}/support/analyzeHeadless"
 A="$1"
 for so in "$A"/lib/*/lib*_native.so; do
-    n="$(basename "$so" .so)"; o="$R/re/android/$n"
+    # (armeabi*: re/android/<lib>; another ABI's copy of the same library its own folder, <lib>-<abi>, not over it)
+    n="$(basename "$so" .so)"; abi="$(basename "$(dirname "$so")")"; o="$R/re/android/$n"; triple=thumbv7
+    case "$abi" in
+        armeabi*) ;;
+        arm64*) o="$o-$abi"; triple=aarch64 ;;
+        x86_64) o="$o-$abi"; triple=x86_64 ;;
+        *) o="$o-$abi"; triple=i686 ;;
+    esac
     mkdir -p "$o/ghidra"
-    echo "native: $n"
+    echo "native: $n ($abi)"
     llvm-nm -D -n --defined-only "$so" > "$o/symbols.txt"
-    llvm-objdump -d --triple=thumbv7 "$so" > "$o/disasm.txt"
+    llvm-objdump -d --triple=$triple "$so" > "$o/disasm.txt"
     "$G" "$o/ghidra" "$n" -import "$so" -overwrite -scriptPath "$T/ghidra" \
         -postScript ExportDecomp.java "$o" -postScript ExportFeatures.java "$o/features.jsonl" > "$o/ghidra.log" 2>&1
 done

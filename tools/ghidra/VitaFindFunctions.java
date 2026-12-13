@@ -27,9 +27,6 @@ public class VitaFindFunctions extends GhidraScript {
         setAnalysisOption(currentProgram, "ARM Aggressive Instruction Finder", "true");
         Memory mem = currentProgram.getMemory();
         Register tmode = currentProgram.getProgramContext().getRegister("TMode");
-        MemoryBlock code = null;
-        for (MemoryBlock b : mem.getBlocks())
-            if (b.isExecute()) code = b;
         TreeSet<Address> found = new TreeSet<>();
         for (MemoryBlock b : mem.getBlocks()) {
             if (!b.isInitialized()) continue;
@@ -37,16 +34,22 @@ public class VitaFindFunctions extends GhidraScript {
                 long v = mem.getInt(a) & 0xffffffffL;
                 if ((v & 1) == 0) continue;
                 Address t = toAddr(v & ~1L);
-                if (!code.contains(t) || getFunctionContaining(t) != null || getInstructionContaining(t) != null)
-                    continue;
+                // (any executable block's; an instruction already starting there may still begin a function -
+                // one starting before it, the pointer lands mid-instruction: not a target)
+                MemoryBlock tb = t == null ? null : mem.getBlock(t);
+                if (tb == null || !tb.isExecute() || getFunctionContaining(t) != null) continue;
+                if (getInstructionContaining(t) != null && getInstructionAt(t) == null) continue;
                 if (prologue(t)) found.add(t);
             }
         }
         int made = 0;
         for (Address t : found) {
             if (getFunctionContaining(t) != null) continue;
-            currentProgram.getProgramContext().setValue(tmode, t, t, BigInteger.ONE);
-            if (disassemble(t) && createFunction(t, null) != null) ++made;
+            if (getInstructionAt(t) == null) { // (decoded already: its context stays)
+                currentProgram.getProgramContext().setValue(tmode, t, t, BigInteger.ONE);
+                if (!disassemble(t)) continue;
+            }
+            if (createFunction(t, null) != null) ++made;
         }
         println(String.format("VitaFindFunctions: %d pointer targets on a prologue, %d functions made; aggressive finder on",
                               found.size(), made));

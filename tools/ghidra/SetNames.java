@@ -5,6 +5,8 @@
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.List;
 
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
@@ -18,11 +20,20 @@ public class SetNames extends GhidraScript {
     public void run() throws Exception {
         SymbolTable st = currentProgram.getSymbolTable();
         int named = 0, reset = 0, missing = 0;
+        // (the whole table checked first - an address and a name on every row - so a bad row renames nothing)
+        List<String[]> rows = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new FileReader(getScriptArgs()[0]))) {
             String line;
-            while ((line = r.readLine()) != null) {
+            for (int n = 1; (line = r.readLine()) != null; ++n) {
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] c = line.split("\t", -1);
+                if (c.length < 2 || c[0].isEmpty() || c[1].isEmpty() || toAddr(c[0]) == null)
+                    throw new IllegalArgumentException("SetNames: line " + n + ": needs an address and a name");
+                rows.add(c);
+            }
+        }
+        {
+            for (String[] c : rows) {
                 Address at = toAddr(c[0]);
                 Function f = getFunctionAt(at);
                 if (f == null) { ++missing; println("no function at " + c[0]); continue; }

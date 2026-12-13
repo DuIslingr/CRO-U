@@ -36,6 +36,8 @@ def unwrap(self_bytes):
             raise SystemExit(f'segment {i} is encrypted: needs decrypting first')
         if compression == 2:
             raise SystemExit(f'segment {i} is compressed (not handled)')
+        if off + length > len(self_bytes) or length < p[4]:  # (cut short: not an ELF padded with zeroes)
+            raise SystemExit(f'segment {i}: {length:#x} bytes at {off:#x} - the file has {len(self_bytes):#x}, the segment needs {p[4]:#x}')
         data = self_bytes[off:off + length]
         out[p[1]:p[1] + len(data)] = data
         segs.append((p, data))
@@ -81,7 +83,8 @@ class Image:
 def main():
     raw = open(sys.argv[1], 'rb').read()
     elf, e_type, e_entry, segs = unwrap(raw)
-    open(sys.argv[2], 'wb').write(elf)
+    with open(sys.argv[2], 'wb') as fh:  # (closed here: a failed flush is an error, not a short ELF for Ghidra)
+        fh.write(elf)
     print(f'ELF: {len(elf)} bytes, original e_type {e_type:#x}, {len(segs)} segments')
     for p, d in segs:
         print(f'  type {p[0]:#010x} vaddr {p[2]:#x} filesz {p[4]:#x} memsz {p[5]:#x} flags {p[6]:#x}')
@@ -91,6 +94,8 @@ def main():
     if len(sys.argv) > 4:
         for line in open(sys.argv[4], encoding='utf-8'):
             k, _, v = line.rstrip('\n').partition('\t')
+            if '\t' in v:  # (a name with a tab would shift labels.tsv's columns)
+                raise SystemExit(f'{sys.argv[4]}: NID {k}: the name has a tab')
             if v:
                 nids[int(k, 16)] = v
     img = Image(segs)
