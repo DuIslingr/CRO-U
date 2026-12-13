@@ -217,6 +217,15 @@ struct PrepareLock {
     }
 };
 
+// a Vita copy of this game in a game folder's vita/ - not the Prequel Trilogy's PCSG00457/ alone, the other ports' games
+// in it (CR1-U's, CR2-U's, CR3-U's: one game folder, an AppImage's, /Applications)
+bool vitaInPlace() {
+    const cr::SetupGame g = crSetupGame();
+    for (const std::string& f : cr::gameFolders())
+        if (cr::vitaHoldsCopy(g, f)) return true;
+    return false;
+}
+
 // what a copy is, as prepared.txt keeps it: its path, and a file's size and time
 std::string copyIdentity(const std::string& copy) {
     SDL_PathInfo info{};
@@ -239,14 +248,17 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (locked) {
         lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
         if (!lock->held) return why = "Another setup of the game is running. Let it finish, then try again.", -1;
-        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone, and a copy set aside as <name>.old/
-        // till the new one was in: put back where the new one isn't there, else gone)
+        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone - the trilogy's other games' parts a
+        // Vita setup carried into its PCSG00457.part/ put back first, kept with it if they can't be -, and a copy set aside
+        // as <name>.old/ till the new one was in: put back where the new one isn't there, else gone)
+        const bool uncarried = cr::vitaUncarry(crSetupGame(), folder);
         for (const char* kind : {"ios", "android", "vita", "translation"}) {
             const fs::path dir = fs::u8path(folder + kind);
             if (!fs::is_directory(dir, ec)) continue;
             std::vector<fs::path> olds;
             for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
                 const std::string name = e.path().filename().u8string();
+                if (!uncarried && SDL_strcmp(kind, "vita") == 0 && name == "PCSG00457.part") continue;
                 if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
                 else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".old") == 0 && fs::is_directory(e.path(), ec)) olds.push_back(e.path());
             }
@@ -262,7 +274,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     std::string was;
     if (char* text = static_cast<char*>(SDL_LoadFile(doneFile.c_str(), nullptr))) was = text, SDL_free(text);
     const char* noArgs[] = {"chaosrings"};
-    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() || !cr::releaseFolders("android").empty();
+    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || vitaInPlace() || !cr::releaseFolders("android").empty();
     const std::string identity = copy ? copyIdentity(copy) : std::string();
     if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
     if (!copy) return why = "Your copy of Chaos Rings Omega isn't set up yet. Choose it again.", -1;
@@ -273,7 +285,7 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
         // (a pick that isn't a copy - or a broken one - put nothing new in place: the setup there before is
         // still set up, if it still is in place - the launcher reads prepared.txt for that. Found in CR1-U's
         // review of the same change)
-        const bool stillInPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || !cr::releaseFolders("vita").empty() ||
+        const bool stillInPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() || vitaInPlace() ||
                                   !cr::releaseFolders("android").empty();
         if (!was.empty() && stillInPlace) crstorage::replaceFile(doneFile, was, nullptr);
         return -1;
@@ -573,7 +585,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             if (cr::setupScripted()) { // (a test's: the setup alone - whether a start finds the copy now)
                 const char* noArgs[] = {argv[0]};
                 const std::string d = cr::findDataDir(1, const_cast<char**>(noArgs));
-                const bool found = !d.empty() || !cr::releaseFolders("android").empty() || !cr::releaseFolders("vita").empty();
+                const bool found = !d.empty() || !cr::releaseFolders("android").empty() || vitaInPlace();
                 SDL_Log("setup: the game: %s", found ? (d.empty() ? "android/ or vita/" : d.c_str()) : "(none)");
                 return found ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
             }

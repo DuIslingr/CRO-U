@@ -1081,6 +1081,50 @@ bool findVitaInstall(const std::string& picked, const SetupGame& g, VitaInstall&
     return false;
 }
 
+// (the Prequel Trilogy's games: their folders and programs side by side in its PCSG00457/ - CR3 itself too)
+const char* const kGames[] = {"CR1", "CRO", "CR2", "CR3"};
+// a trilogy game's own entries in PCSG00457/: its folder, its program, the program decrypted beside it
+std::vector<std::string> trilogyEntries(const std::string& game) { return {game, game + ".self", game + ".elf"}; }
+std::vector<std::string> otherTrilogyEntries(const std::string& tri) { // (the other games')
+    std::vector<std::string> out;
+    for (const char* other : kGames)
+        if (tri != other)
+            for (const std::string& e : trilogyEntries(other)) out.push_back(e);
+    return out;
+}
+std::string noSlash(std::string p) { // (a link's own path: "link/" would be its target)
+    while (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) p.pop_back();
+    return p;
+}
+bool present(const std::string& p) { // (there - a link too, never followed)
+    std::error_code ec;
+    return std::filesystem::exists(std::filesystem::symlink_status(fsPath(noSlash(p)), ec));
+}
+bool realDir(const std::string& p) { // (a folder, not a link to one)
+    std::error_code ec;
+    return std::filesystem::is_directory(std::filesystem::symlink_status(fsPath(noSlash(p)), ec));
+}
+// The other games' entries a trilogy setup carried into its staged copy (`part`) put back: into `done` - its .old where
+// publishDir couldn't put that back -, made anew where neither is there. False: one couldn't go back (`part` is then
+// kept, not removed: nothing lost) (CR3-U's)
+bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri) {
+    std::vector<std::string> left;
+    for (const std::string& e : otherTrilogyEntries(tri))
+        if (present(part + e)) left.push_back(e);
+    if (left.empty()) return true;
+    std::string to = done;
+    if (!realDir(done)) {
+        const std::string old = noSlash(done) + ".old/";
+        if (realDir(old)) to = old;
+        else if (present(done) || !SDL_CreateDirectory(done.c_str())) to.clear();
+    }
+    bool all = !to.empty();
+    for (const std::string& e : left)
+        all = all && !present(to + e) && SDL_RenamePath((part + e).c_str(), (to + e).c_str());
+    if (!all) SDL_Log("setup: the other games' parts carried into %s couldn't all go back to %s - kept there", part.c_str(), done.c_str());
+    return all;
+}
+
 // The Vita release found (`in`) installed into <r>vita/<id>/ - the trilogy's PCSG00457/: a dump's
 // decrypted, else copied (the trilogy's own files and this game's folder, not the other games'), the
 // trilogy's add-on (this game's data) merged into this game's folder, its program decrypted beside it
@@ -1088,10 +1132,15 @@ bool findVitaInstall(const std::string& picked, const SetupGame& g, VitaInstall&
 // says, else `notGame`: not the game as the port reads it)
 int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r, std::string& dest, std::string& why, bool& notGame) {
     const std::string tri = g.trilogyDir, name = in.trilogy ? "PCSG00457" : g.vitaId;
-    static const char* const kGames[] = {"CR1", "CRO", "CR2", "CR3"}; // (the Prequel Trilogy's - CR3 itself too)
     const std::string v = r + "vita/", part = v + name + ".part/", done = v + name + "/";
     if (!isDir(v) && !SDL_CreateDirectory(v.c_str())) return 0;
-    if (isDir(part)) removeTree(part);
+    if (isDir(part)) { // (one a run cut short left: the other games' parts carried into it back first)
+        if (in.trilogy && realDir(part) && !putCarriedBack(part, done, tri)) return 0;
+        removeTree(part);
+    }
+    // (the copy there set aside as <name>.old by a run cut short, none in its place: back first, as publishDir would put
+    // it - before the carry below, so the other games' parts in it go along rather than with the .old)
+    if (const std::string old = noSlash(done) + ".old"; !present(done) && isDir(old) && !SDL_RenamePath(old.c_str(), noSlash(done).c_str())) return 0;
     { // (room for it: the decrypted copy - the add-on's too - beside what it is decrypted from)
         const uint64_t need = treeBytes(in.root) + (in.addon.empty() ? 0 : treeBytes(in.addon));
         std::error_code ec;
@@ -1109,8 +1158,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
         }
         if (!good) return removeTree(part), lastFailed() == Failed::CantBeWritten ? 0 : (notGame = true, -1);
         if (in.trilogy)
-            for (const char* other : kGames)
-                if (tri != other) removeTree(part + other + "/"), SDL_RemovePath((part + other + ".self").c_str());
+            for (const std::string& e : otherTrilogyEntries(tri)) removeTree(part + e);
     } else {
         Progress bar(g.title, tr("Copying the Vita release ..."));
         Copier copy{[&](double x) { bar.show(x); }, treeBytes(in.root)}; // (the trilogy's other games left: the bar ends short)
@@ -1127,8 +1175,8 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
                     Ctx& x = *static_cast<Ctx*>(user);
                     const std::string p = std::string(parent) + n, s = n;
                     if (!x.only.empty())
-                        for (const char* other : kGames)
-                            if (x.only != other && (s == other || s == std::string(other) + ".self")) return SDL_ENUM_CONTINUE;
+                        for (const std::string& e : otherTrilogyEntries(x.only))
+                            if (s == e) return SDL_ENUM_CONTINUE;
                     x.ok = isDir(p) ? x.c->tree(withSlash(p), x.part + s) : x.c->file(p, x.part + s);
                     return x.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
                 },
@@ -1175,7 +1223,20 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     }
     // (checked before the copy there before is touched: one the port doesn't read leaves that one as it was)
     if (!g.vitaOk(in.trilogy ? part + tri + "/" : part) && !g.vitaOk(part)) return removeTree(part), notGame = true, -1;
-    if (!publishDir(part, done)) return removeTree(part), 0; // (the one there before kept until this one is in place)
+    // (the trilogy's folder can be shared: CR1-U, CR2-U and CR3-U set theirs up in the same <r>vita/PCSG00457/ when the
+    // game folders are one - an AppImage's folder, /Applications. Their games and programs go along into the new copy,
+    // and back if it doesn't take the place. A link there is replaced as a link: what it points to is left as it is)
+    bool carried = true;
+    if (in.trilogy && realDir(done))
+        for (const std::string& e : otherTrilogyEntries(tri))
+            if (carried && present(done + e)) {
+                if (present(part + e)) removeTree(part + e); // (never the dump's: the copy set up there is that game's)
+                carried = SDL_RenamePath((done + e).c_str(), (part + e).c_str());
+            }
+    if (!carried || !publishDir(part, done)) { // (the one there before kept until this one is in place)
+        if (!in.trilogy || putCarriedBack(part, done, tri)) removeTree(part);
+        return 0;
+    }
     dest = in.trilogy ? done + tri + "/" : done;
     return 1;
 }
@@ -1314,6 +1375,30 @@ std::vector<std::string> androidFiles(const SetupGame& g, const std::vector<std:
 }
 
 } // namespace
+
+bool vitaUncarry(const SetupGame& g, const std::string& folder) {
+    if (!*g.trilogyDir) return true;
+    const std::string v = withSlash(folder) + "vita/", part = v + "PCSG00457.part/";
+    return !realDir(part) || putCarriedBack(part, v + "PCSG00457/", g.trilogyDir);
+}
+
+bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
+    const std::string v = withSlash(folder) + "vita/";
+    if (!isDir(v)) return false;
+    if (!*g.trilogyDir) return true;
+    bool others = false, more = false; // (the trilogy's folder without this game in it; anything else)
+    std::error_code ec;
+    for (const std::filesystem::directory_entry& e : std::filesystem::directory_iterator(fsPath(v), ec)) {
+        const std::string n = e.path().filename().u8string();
+        if (n.empty() || n[0] == '.') continue;
+        const std::string t = v + n + "/";
+        bool own = false;
+        for (const std::string& x : trilogyEntries(g.trilogyDir)) own = own || present(t + x);
+        if (n == "PCSG00457" && realDir(t) && !own) others = true;
+        else more = true;
+    }
+    return more || !others;
+}
 
 bool runSetup(const SetupGame& g, const std::string& folder, const std::string& fallback, SetupResult& out) {
     std::vector<std::string> roots{withSlash(folder)};
