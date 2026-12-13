@@ -26,13 +26,14 @@ bool parseCafPcm(const uint8_t* f, size_t size, PcmSound& out, std::string* erro
     for (size_t p = 8; p + 12 <= size;) {
         const uint64_t len = be64(f + p + 4);
         const uint8_t* c = f + p + 12;
-        if (p + 12 + len > size) return fail("chunk past the end");
+        if (len > size - p - 12) return fail("chunk past the end"); // (p + 12 + len could wrap)
         if (std::memcmp(f + p, "desc", 4) == 0 && len >= 32) {
             uint64_t rateBits = be64(c);
             double rate;
             std::memcpy(&rate, &rateBits, 8);
             if (std::memcmp(c + 8, "lpcm", 4) != 0) return fail("not linear PCM");
             const uint32_t flags = be32(c + 12);
+            if (!(rate >= 1000 && rate <= 384000)) return fail("bad sample rate"); // (NaN too: int() of it is undefined)
             out.rate = int(rate + 0.5);
             out.channels = int(be32(c + 24));
             out.bits = int(be32(c + 28));
@@ -52,6 +53,9 @@ bool parseCafPcm(const uint8_t* f, size_t size, PcmSound& out, std::string* erro
 SoundSystem::~SoundSystem() { shutdown(); }
 
 bool SoundSystem::init(const std::string& dataDir, const std::string& vitaBank) {
+    // (again - the tests start it over: the playing voices go first, a looping one would refill from
+    // the replaced bank, and the old device closes)
+    shutdown();
     std::vector<uint8_t> f;
     bank_.clear();
     std::string err;
@@ -76,7 +80,9 @@ bool SoundSystem::init(const std::string& dataDir, const std::string& vitaBank) 
             std::memcpy(&len, &f[i * 8 + 4], 4);
             PcmSound sample;
             if (off >= tableEnd && len >= 2 && size_t(off) + len <= f.size()) {
-                if (len >= 4 && std::memcmp(&f[off], "caff", 4) == 0) parseCafPcm(&f[off], len, sample);
+                if (len >= 4 && std::memcmp(&f[off], "caff", 4) == 0) {
+                    if (!parseCafPcm(&f[off], len, sample)) sample = PcmSound(); // (an unreadable one stays silent, in its slot)
+                }
                 else sample.data.assign(f.begin() + off, f.begin() + off + (len & ~1u));
             }
             bank_.push_back(std::move(sample));
@@ -306,7 +312,14 @@ void SoundSystem::setVolumes(float effects, float voice) {
     effects_ = effects;
     voice_ = voice;
     for (Voice& v : voices_)
-        if (v.stream) SDL_SetAudioStreamGain(v.stream, v.voice ? voice_ : effects_);
+        if (v.stream) {
+            float gain = v.voice ? voice_ : effects_;
+            if (v.fadeMs > 0) { // (a fade under way scales the new gain, as update() does: not full until then)
+                const float t = std::min(1.0f, float(clock_.ticksMS() - v.fadeAt) / float(v.fadeMs));
+                gain *= v.fadeIn ? t : 1.0f - t;
+            }
+            SDL_SetAudioStreamGain(v.stream, gain);
+        }
     if (line_) SDL_SetAudioStreamGain(line_, voice_);
     for (auto& [tag, s] : battleLines_) SDL_SetAudioStreamGain(s, voice_);
 }
