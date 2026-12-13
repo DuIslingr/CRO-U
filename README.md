@@ -42,7 +42,7 @@ the first game.
 |---|---|
 | Linux (x86_64) | Supported, and where most testing happens. Vulkan or OpenGL. |
 | Windows (x64) | Supported; tested under Wine. Vulkan or OpenGL. |
-| macOS 11+ | Built by CI; not yet played on real hardware. |
+| macOS 11+ | Built by CI; not yet played on real hardware. Vulkan needs macOS 12+ (the bundled MoltenVK's minimum); macOS 11 runs OpenGL. |
 | Android 7+ | Built by CI; not yet played on real hardware. |
 | iPhone / iPad (iOS 15+) | Built by CI as an unsigned `.ipa`; little tested. |
 | The game | Both scenarios play from the opening to their endings. |
@@ -239,8 +239,8 @@ game's art, so keep them out of anything you share.
 1. `chaosrings --export-textures` writes every picture the game draws to `textures/export/` in the game folder as
    `<hash>.png` (`--export-textures <folder>` for somewhere else).
 2. `python3 tools/hd_textures.py <game folder>` upscales them into `textures/hd/`, with waifu2x (`waifu2x-ncnn-vulkan`) and
-   Real-ESRGAN (`--esrgan <folder>`) for 16-bit pictures. It needs Python 3 with NumPy and Pillow; `--help` lists its
-   options.
+   Real-ESRGAN (`--esrgan <folder>`) for 16-bit pictures; exports written somewhere else go in with `--source <folder>`.
+   It needs Python 3 with NumPy and Pillow; `--help` lists its options.
 3. Start the game: with `textures/hd/` present, HD Textures switches on by itself.
 
 Any upscaler or image editor works: save the result under the same name in `textures/hd/`, keep its proportions (at least
