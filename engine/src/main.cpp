@@ -196,26 +196,16 @@ static const char* gameArg(int argc, char** argv) {
 }
 
 namespace {
-// one setup at a time: a lock the system lets go of when the run ends, however it ends
-struct PrepareLock {
-    bool held = false;
-    int fd = -1;
-    explicit PrepareLock(const std::string& path) {
-#ifdef _WIN32
-        held = _wsopen_s(&fd, std::filesystem::u8path(path).wstring().c_str(), _O_CREAT | _O_RDWR, _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0 && fd >= 0;
-#else
-        fd = ::open(path.c_str(), O_CREAT | O_RDWR, 0644);
-        held = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
-#endif
-    }
-    ~PrepareLock() {
-#ifdef _WIN32
-        if (fd >= 0) _close(fd);
-#else
-        if (fd >= 0) ::close(fd);
-#endif
-    }
-};
+// one setup at a time in a game folder (platform/setup.hpp)
+using PrepareLock = cr::FileLock;
+// a start's dropped-file install in `place`: its folder's lock, only where `kind` (ios/, vita/ ...) is there to look in
+// (no lock file made beside every program); none - not there, or a setup running there now - skipped
+std::unique_ptr<PrepareLock> droppedLock(const std::string& place, const char* kind) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::u8path(place + kind), ec)) return nullptr;
+    auto lock = std::make_unique<PrepareLock>(place + "prepare.lock");
+    return lock->held ? std::move(lock) : nullptr;
+}
 
 // a Vita copy of this game in a game folder's vita/ - not the Prequel Trilogy's PCSG00457/ alone, the other ports' games
 // in it (CR1-U's, CR2-U's, CR3-U's: one game folder, an AppImage's, /Applications)
@@ -427,10 +417,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
         if (!dataGiven) // (an iPhone's too: the .ipa copied into the Files app's ios/)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "ios"); lock && cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
         if (!androidGiven)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "android"); lock && cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
     }
     // Your copy, found by itself (platform/paths.hpp): ios/, android/ and vita/ in the game folder
     // (beside the program, the .app or the AppImage; on Android its folder on the shared storage) -
@@ -483,9 +473,9 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         for (int i = 1; i < argc; ++i)
             for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
-        for (const std::string& place : cr::gameFolders()) {
+        for (const std::string& place : cr::gameFolders()) { // (a setup running there now: its folders no leftovers - skipped)
             cr::SetupResult got;
-            if (cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
+            if (auto lock = droppedLock(place, "vita"); lock && cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
@@ -724,7 +714,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given) given = SDL_getenv("CR_TRANSLATION");
         if (!given || !*given)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "translation"); lock && cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
         openFanTranslation(*app, given ? given : "");
     }
     app->systemText.load(app->dataDir);

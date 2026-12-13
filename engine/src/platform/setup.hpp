@@ -101,6 +101,17 @@ bool installDroppedPatch(const SetupGame& game, const std::string& folder, bool 
 //   vitaHoldsCopy  whether vita/ is there and holds something of this game's - not only a PCSG00457/ without it (the
 //                  other ports' copies)
 bool vitaUncarry(const SetupGame& game, const std::string& folder);
+// A lock the system lets go of when the run ends, however it ends (`held`: got - not when another run holds it, nor
+// when the file can't be made). A game folder's prepare.lock: one setup there at a time. vita/PCSG00457.lock: the
+// trilogy's shared folder, one port's setup or recovery in it at a time (the four ports take the same file)
+struct FileLock {
+    bool held = false;
+    int fd = -1;
+    explicit FileLock(const std::string& path);
+    ~FileLock();
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
+};
 bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
 
 // whether CRU_SETUP_ANSWERS answers it (a test's run: no windows)
