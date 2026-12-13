@@ -271,8 +271,12 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
         return -1;
     }
     std::string error;
-    if (!crstorage::replaceFile(doneFile, identity, &error)) SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
     SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy, got.ios.c_str(), got.android.c_str(), got.vita.c_str());
+    if (!crstorage::replaceFile(doneFile, identity, &error)) { // (unrecorded, a set-up copy the launcher's next check calls
+        SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str()); // not set up: failed now, the files left in place for the retry)
+        return why = "Your copy is in place, but the record of it (prepared.txt) couldn't be written: " + error +
+                     ". Check the game folder, then try again.", -1;
+    }
     return 1;
 }
 
@@ -486,7 +490,8 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             tries.push_back(storedSetting("android="));
             tries.push_back(found("android", androidThere));
             for (const std::string& p : tries) {
-                if (p.empty() || p == "none") continue;
+                if (p.empty()) continue;
+                if (p == "none") break; // (--android none, or CR_ANDROID / settings.ini's: without - not the next place's, android/ beside the build too)
                 app->androidOnly = true;
                 if (openAndroid(*app, p)) break;
                 app->androidOnly = false;
@@ -1244,6 +1249,18 @@ void stickPointerButton(App& app, bool down) { // R3
         stickPointerEvent(app, SDL_EVENT_MOUSE_BUTTON_UP);
     }
 }
+// The controller in use changing hands (another one pressed, this one gone) with its R3 down: that finger cancelled as a
+// lost focus cancels a touch (consumeInputCancel) - no release sent, which would let go or press what it held -, so the
+// new controller's first R3 is a press of its own (taken before as R3 still down, the old pad's release never coming)
+void cancelStickFinger(App& app) {
+    if (!app.stickPointer.down) return;
+    app.stickPointer.down = false;
+    app.pointerCancelled = true, app.press = App::Press(), app.dragging = false;
+    app.touchPad = App::TouchPad();
+    app.puzzle.tapX = app.puzzle.tapY = -1;
+    app.puzzle.tap = App::Puzzle::Tap();
+    if (app.puzzle.pkState == 1 && app.puzzle.pkFromX > -1e8f) app.puzzle.pkPointerCancelled = true, app.puzzle.pkHeld = false;
+}
 // Each frame: the stick moves the pointer (a dead zone of a quarter; all the way over, the window's
 // height a second, gentler near the middle), the move sent as the mouse's
 void stickPointerStep(App& app, float dt) {
@@ -1314,6 +1331,7 @@ void padStep(App& app, float dt) {
     // The Vita's field bar open (__menuf_mainPrc): the stick moves its cursor as the D-pad does, a step
     // a push (the reader turns the stick into D-pad presses; the bar has no repeat)
     if (app.pad && fieldBarPad(app) && app.fieldMenu.open && !padMenus(app)) {
+        if (!padLive(app)) { app.padHeld = -1; return; } // (a push held over a cancel moves nothing until let go - padHeldOver)
         const float bx = float(SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFTX)) / 32767.0f;
         const float by = float(SDL_GetGamepadAxis(app.pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.0f;
         int dir = -1;
@@ -1385,6 +1403,8 @@ void consumeInputCancel(App& app) {
     app.padHeld = -1, app.padHeldFor = 0;
     app.padHeldOver.cancel();
     app.pointerCancelled = true;
+    app.press = App::Press(); // (a menu's control no longer lit as held: its release may never come)
+    app.stickPointer.down = false; // (R3's finger lifted with it, no release sent: the next R3 press re-grabs - not taken as R3 still down)
     app.puzzle.tapX = app.puzzle.tapY = -1;
     app.puzzle.tap = App::Puzzle::Tap(); // (CheckTap: the touch gone)
     app.fingers = App::Fingers();
@@ -1434,7 +1454,7 @@ void takePad(App& app, SDL_JoystickID which) {
         if (SDL_GetGamepadID(app.morePads[k]) == which) {
             SDL_Gamepad* now = app.morePads[k];
             app.morePads.erase(app.morePads.begin() + std::ptrdiff_t(k));
-            if (app.pad) holdSkip(app, kSkipPad, false), app.morePads.push_back(app.pad);
+            if (app.pad) holdSkip(app, kSkipPad, false), cancelStickFinger(app), app.morePads.push_back(app.pad);
             app.pad = now;
             SDL_Log("controller: %s in use", SDL_GetGamepadName(app.pad));
             return;
@@ -1487,7 +1507,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         if (!padAllowed(app, event->gdevice.which)) break;
         if (!app.pad || !SDL_GamepadConnected(app.pad)) {
             if (SDL_Gamepad* pad = SDL_OpenGamepad(event->gdevice.which)) {
-                if (app.pad) holdSkip(app, kSkipPad, false), SDL_CloseGamepad(app.pad);
+                if (app.pad) holdSkip(app, kSkipPad, false), cancelStickFinger(app), SDL_CloseGamepad(app.pad);
                 app.pad = pad;
                 SDL_Log("controller: %s", SDL_GetGamepadName(app.pad));
             }
@@ -1508,6 +1528,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             }
         if (app.pad && SDL_GetGamepadID(app.pad) == event->gdevice.which) {
             holdSkip(app, kSkipPad, false);
+            cancelStickFinger(app);
             SDL_CloseGamepad(app.pad), app.pad = nullptr;
             if (!app.morePads.empty()) app.pad = app.morePads.front(), app.morePads.erase(app.morePads.begin());
             int count = 0; // (another still connected: that one, not none until a new one comes)
@@ -1639,6 +1660,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (app.puzzle.stage >= 0 && fieldMenuWanted(app) && !fieldSceneRunning(app) &&
             (event->key.key == SDLK_T || event->key.key == SDLK_F5 || event->key.key == SDLK_F6 || event->key.key == SDLK_F7)) {
+            if (event->key.repeat) break; // (a held key's repeats: one tap a press - held T took and let go a block, or spent ESP, over and over)
             if (event->key.key == SDLK_T) puzzle::abilityKey(app); // the ability, straight ahead
             else puzzle::ask(app, event->key.key == SDLK_F5 ? 0 : event->key.key == SDLK_F6 ? 1 : 2); // the pad's buttons
             break;
@@ -1887,7 +1909,9 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             const float py = event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f);
             const App::Press pr = app.press;
             app.press = App::Press();
-            if (pressScreen(app) == pr.screen) pressRelease(app, pr.screen, px, py);
+            // (not under the Options or the manual opened while it was held: their screen takes the pointer - a choice
+            // answered under them, unseen)
+            if (pressScreen(app) == pr.screen && !app.optionsOpen && !app.manualOpen) pressRelease(app, pr.screen, px, py);
             if (app.charSelectOpen) charSelectRelease(app);
             break;
         }
@@ -2046,8 +2070,10 @@ SDL_AppResult SDL_AppIterate(void* state) {
     app.music.update(activeDt);
     // the frame rate's limit: each frame no sooner than its slot (vsync may hold it longer)
     if (app.video.frameLimit > 0) {
-        static Uint64 next = 0;
+        static Uint64 next = 0, paced = 0;
         const Uint64 period = SDL_NS_PER_SECOND / Uint64(app.video.frameLimit), t = SDL_GetTicksNS();
+        if (period != paced) next = 0, paced = period; // (a new limit paced from now: 30 -> 60 left a slot further off than
+        // the new period, never waited for, and each frame's slot further on - no limit at all)
         if (next > t && next - t <= period) SDL_DelayPrecise(next - t);
         next = std::max(next, t) + period; // (after a stall: from now, no catching up)
     }

@@ -788,8 +788,9 @@ void applyVideo(App& app) {
     SDL_SyncWindow(app.window);
     applyOrientation(app);
     // The window manager applies the size when it gets to it: wait for it (up to a second) so the
-    // next frame, and captures, have it
-    for (int i = 0; i < 50 && v.display == 0; ++i) {
+    // next frame, and captures, have it (a desktop window's alone: a phone's whole screen never asked for v's size,
+    // and waited out the second on every change)
+    for (int i = 0; i < 50 && v.display == 0 && !kPhone; ++i) {
         SDL_PumpEvents();
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(app.window, &pw, &ph);
@@ -842,6 +843,7 @@ std::string aaName(const App::Video& v) {
     if (v.upscaler == 1) return v.upscaleMode == 0 ? "FSR Native AA" : "FSR 3.1";
     if (v.upscaler == 2) return v.upscaleMode == 0 ? "DLAA" : "DLSS";
     if (v.upscaler == 3) return v.upscaleMode == 0 ? "MetalFX AA" : "MetalFX";
+    if (v.upscaler == 4) return v.upscaleMode == 0 ? "FSR 4 Native AA" : "FSR 4"; // (--upscaler fsr4, the Upscaler row's)
     return v.msaa <= 1 ? std::string(tr("Off")) : std::to_string(v.msaa) + "x MSAA";
 }
 
@@ -960,7 +962,16 @@ void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
     if (finished) {
-        SDL_RemovePath(dataPath(app).c_str()); // the import wrote save1 / save2 / resume: fold them anew
+        if (!SDL_RemovePath(dataPath(app).c_str())) { // the import wrote save1 / save2 / resume: fold them anew - data.dat
+            // kept, the title would load the old saves, not these: said, and the import's board stays (SDL_RemovePath: true if gone)
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save import: %s: %s", dataPath(app).c_str(), SDL_GetError());
+            app.saveImport.succeeded = false;
+            app.saveImport.message = trf("Imported, but {0} could not be replaced.", {std::string("data.dat")}) + "\n" +
+                                     tr("Check the save folder, then import again.");
+            app.saveImport.state = vitaimport::Session::Result;
+            app.saveImport.focus = 0;
+            return;
+        }
         app.optionsOpen = false;
         app.trackerArmed = false;
         bootTitle(app);
@@ -1694,11 +1705,27 @@ void resetAnswer(App& app, bool yes) {
     app.resetAsk = 0;
     if (!yes) { menuSound(app, se::kChoose); return; }
     menuSound(app, se::kMenuBase + 13); // (__menuu_OptionPrc 10: 0x9e - Omega's numbering; 13 was CR1's)
-    for (int pair = 1; pair <= 4; ++pair) SDL_RemovePath(slotPath(app, pair).c_str());
-    SDL_RemovePath(dataPath(app).c_str());
-    SDL_RemovePath(savePath(app, "resume.dat").c_str());
+    // (SDL_RemovePath is true for a file already gone: false is one the storage refused - left on disk, the
+    // player told so on the import's board, not a reset passed off as done; another Reset Data tries again)
+    std::string kept;
+    auto remove = [&](const std::string& path) {
+        if (SDL_RemovePath(path.c_str())) return;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "reset data: %s: %s", path.c_str(), SDL_GetError());
+        kept += (kept.empty() ? "" : ", ") + path.substr(path.find_last_of("/\\") + 1);
+    };
+    for (int pair = 1; pair <= 4; ++pair) remove(slotPath(app, pair));
+    remove(dataPath(app));
+    remove(savePath(app, "resume.dat"));
     app.game = cr::GameState();
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
+    if (!kept.empty()) {
+        app.saveImport.cancel();
+        app.saveImport.succeeded = false;
+        app.saveImport.message = trf("Reset incomplete: {0} could not be deleted.", {kept}) + "\n" +
+                                 tr("Check the save folder, then reset again.");
+        app.saveImport.state = vitaimport::Session::Result;
+        app.saveImport.focus = 0;
+    }
 }
 
 // Keys: Up/Down rows (then Back), Left/Right change, Enter activates, Q/E PgUp/PgDn pages
@@ -2816,6 +2843,13 @@ void loseToArk(App& app) {
     w.angleDegrees = 180;
     cr::addOz(app.game, -(app.game.oz * 20 / 100));
     performWarp(app, w, -1);
+    if (app.mapNumber != w.map || app.area != w.area) { // (the Ark's field not loaded - a copy missing or with a broken
+        // collision file: its area script would have run on the battle's field instead; the title, as after a game over)
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "lost battle: the Ark (map %d, area %d) could not be loaded - back to the title",
+                     w.map, w.area);
+        bootTitle(app);
+        return;
+    }
     // btl_lose stores the load flags as 0x27 (over prc's | 0xd): bit 1 runs the area's script 0
     // (fldread_evt_init2), bit 3 clear - no room entry script (EvrStart 5)
     app.pendingEntry = App::Entry::Area;
@@ -2973,9 +3007,10 @@ void drawFrame(App& app, bool present) {
     app.lastTicks = now;
     if (app.mode == Mode::Maps && !app.booting && !app.titleOpen && (app.havePlayer || app.battle.active))
         app.playSeconds += realDt;
-    // Field Speed / Battle Speed: the battles, and the field while the player walks it, faster
+    // Field Speed / Battle Speed: the battles, and the field while the player walks it, faster (not the field's
+    // map screen over it: padField's, as its buttons go, but its fades and pages at their own pace)
     const float dt = realDt * float(app.mode == Mode::Maps && app.battle.active && !app.optionsOpen && !app.manualOpen ? app.battleSpeed
-                                         : padField(app)                                                           ? app.fieldSpeed
+                                         : padField(app) && !app.mapScreen.open                                    ? app.fieldSpeed
                                                                                                                    : 1);
     app.drawFrames = dt * kFramesPerSecond;
 
@@ -3005,11 +3040,13 @@ void drawFrame(App& app, bool present) {
         // A room without a painting is fully 3D: there a script's free camera films the whole screen
         // (CameraPlayer leaves the live eye / target as the last shot set them, until the map is
         // loaded again - FieldCamera keeps them; only fldread_prc copies the stage record back)
-        const bool scriptCam = app.cam.set && !app.background.id;
+        bool scriptCam = false, have3D = false;
         cr::Vec3 eye, tgt;
         cr::Mat4 mvp;
-        const bool have3D = app.haveStageCam || scriptCam;
-        if (have3D) {
+        auto takeCamera = [&] {
+            scriptCam = app.cam.set && !app.background.id;
+            have3D = app.haveStageCam || scriptCam;
+            if (!have3D) return;
             const cr::StageCamera& sc = app.stageCam;
             cr::Vec3 camEye, camTarget; // (the script's camera as this frame shows it)
             shownCamera(app, camEye, camTarget);
@@ -3023,12 +3060,17 @@ void drawFrame(App& app, bool present) {
             mvp = cr::Mat4::perspective(fov * 3.14159265f / 180.0f, aspect, zNear, zFar) * cr::Mat4::lookAt(eye, tgt, {0, 1, 0});
             if (scriptCam && app.haveStageCam && sc.viewWidth > 0 && sc.viewHeight > 0) mvp = scriptCameraView(app, eye, tgt);
             r.setCamera(zNear, zFar, fov * 3.14159265f / 180.0f);
-            animateModel(app, dt);
-            animateNpcs(app, dt);
-            updateNpcJoints(app);
-            updatePlayer(app, dt, std::atan2(eye.x - tgt.x, eye.z - tgt.z));
-            updateNpcJoints(app);
-        }
+        };
+        // The field steps whether or not a camera films it (d0550 has none until its entry script sets
+        // one - skipped, that script never started), walking against the camera as it was; then the
+        // camera is taken again, so a warp in the step draws the new room through its own camera
+        takeCamera();
+        animateModel(app, dt);
+        animateNpcs(app, dt);
+        updateNpcJoints(app);
+        updatePlayer(app, dt, have3D ? std::atan2(eye.x - tgt.x, eye.z - tgt.z) : 0.0f);
+        updateNpcJoints(app);
+        takeCamera();
         // The stage view on screen (vx, vy, vw, vh)
         float vx, vy, vw, vh;
         if (scrollingField(app)) {
