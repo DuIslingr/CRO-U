@@ -156,10 +156,15 @@ bool applySave(App& app, const cr::SaveData& s) {
 }
 
 
+// viegIsOlgar / olgarIsDante (battle.cpp) of a given game: a save's boards on the title follow the
+// save's story, not the game the title holds (the original's boards read the save once loaded)
+bool viegIsOlgarIn(const cr::GameState& g) { return g.scenario == 1 || (g.scenario == 0 && g.flag(0x468)); }
+bool olgarIsDanteIn(const cr::GameState& g) { return g.scenario == 1; }
+
 // __ComUty_FaceBoardFaceDraw: a record's face, picture 29 + record (32 for record 0 while it is Olgar)
-int facePicture(const App& app, int character) {
+int facePicture(const App& app, int character, const cr::GameState* gs = nullptr) {
     character = std::clamp(character, 0, cr::kCharacters - 1);
-    return character == 0 && viegIsOlgar(app) ? 32 : 29 + character;
+    return character == 0 && viegIsOlgarIn(gs ? *gs : app.game) ? 32 : 29 + character;
 }
 // __ComUty_FaceBoardBackDraw: whose name picture (45 / 53 + n) a record's board shows - record 1's
 // for record 0 while it is Olgar, record 3's (Dante) for record 1 in scenario 1
@@ -180,9 +185,10 @@ const cr::Texture* charSheet(App& app) {
 // 3.1.0's Options and boards: the data's eight languages and its window_char sheet
 bool languageSheet(App& app) { return app.systemText.hasLanguage(2) && charSheet(app); }
 
-int boardNameIndex(const App& app, int c) {
-    if (c == 0 && viegIsOlgar(app)) return 1;
-    if (c == 1 && olgarIsDante(app)) return 3;
+int boardNameIndex(const App& app, int c, const cr::GameState* gs = nullptr) {
+    const cr::GameState& g = gs ? *gs : app.game;
+    if (c == 0 && viegIsOlgarIn(g)) return 1;
+    if (c == 1 && olgarIsDanteIn(g)) return 3;
     return c;
 }
 
@@ -261,7 +267,10 @@ bool readData(const App& app, cr::SaveData& d) {
         } else d.game.otherBag = own, d.game.otherOz = oz;
     }
     cr::splitSharedGenes(d.game, app.itemTable);
-    cr::writeSave(dataPath(app), d);
+    // folded into data.dat only when there is none: one there that couldn't be read (damaged, a newer
+    // version's) is the player's newer game - not written over by the old slots unasked
+    if (!SDL_GetPathInfo(dataPath(app).c_str(), nullptr)) cr::writeSave(dataPath(app), d);
+    else SDL_Log("data.dat: can't be read - the older saves shown, data.dat left as it is");
     return true;
 }
 
@@ -273,7 +282,11 @@ bool saveGame(App& app) {
     s.setPlace(s.game.scenario, s.placeInPlay());
     s.game.vars[9] = 0; // (SaveData_Save: the saved copy's var 9, +0x2c8, written as 0)
     if (!cr::writeSave(dataPath(app), s)) return false;
-    SDL_RemovePath(savePath(app, "resume.dat").c_str()); // (_removeContData: a save ends the Progress Tracker's)
+    // (_removeContData: a save ends the Progress Tracker's; one that can't be removed - the file held
+    // open elsewhere - is older than this save, and offerResume passes it over)
+    const std::string resume = savePath(app, "resume.dat");
+    if (!SDL_RemovePath(resume.c_str()) && SDL_GetPathInfo(resume.c_str(), nullptr))
+        SDL_Log("resume.dat: not removed (%s)", SDL_GetError());
     return true;
 }
 
@@ -547,6 +560,11 @@ void stepSaveScreen(App& app) {
     if (!ss.open) return;
     ++ss.anim;
     if (ss.phase == 2 && ++ss.timer >= (ss.toTitle || ss.load ? 20 : 40)) { // (SaveLoadPrc 5 / 10: "Load / Save complete." 20 frames at the title)
+        if (ss.toTitle && !ss.load && ss.message < 0) { // the save failed: "Save data?" again, not the title - the game
+            ss.phase = 1, ss.pending = 1, ss.message = 57012; // in play kept (Yes tries again; No asks to leave unsaved)
+            ss.askLeave = false, ss.confirm = 0, ss.timer = 0;
+            return;
+        }
         ss.open = false;
         if (ss.load && ss.message > 0) app.titleOpen = false; // loaded: on with the game
         if (ss.toTitle) saveScreenToTitle(app);
@@ -1443,9 +1461,9 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     if (languageSheet(app)) // 3.1.0 (FUN_000509fc): window_char's name, row c (Olgar's / Dante's for 0 / 1 when
         // the story has made them so) in the language's column - MuComPictTexNoDraw(0x30, table 8, c + 9 x language)
         m.imagePieceTo(app.charSheet, x + 96, y + 24, 92, 20, 92.0f * float(std::clamp(app.language, 0, 7)),
-                       32.0f + 20.0f * float(boardNameIndex(app, c)), 92, 20, a);
-    else m.picture((app.language == 0 ? 45 : 53) + boardNameIndex(app, c), x + 96, y + 24, a);
-    m.picture(facePicture(app, c), x, y, a);
+                       32.0f + 20.0f * float(boardNameIndex(app, c, gs)), 92, 20, a);
+    else m.picture((app.language == 0 ? 45 : 53) + boardNameIndex(app, c, gs), x + 96, y + 24, a);
+    m.picture(facePicture(app, c, gs), x, y, a);
     const cr::GameState& g = gs ? *gs : app.game;
     if (g.scenario == 1 && c == g.leaders[1]) m.picture(164, x + 238, y + 26, a); // the leader's mark
     m.picture(61, x + 24, y + 86, a);
@@ -1464,7 +1482,7 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     const float nx = x + 96, ny = y + 90;
     const int from = cr::expForLevel(pm.level), to = cr::expForLevel(pm.level + 1);
     m.picture(64, nx, ny, a);
-    drawShopNumber(m, pm.level >= cr::levelCap(app.game.scenario) ? 0 : std::max(0, to - pm.exp), nx + 82, ny - 4, 6, 12, a, 2);
+    drawShopNumber(m, pm.level >= cr::levelCap(g.scenario) ? 0 : std::max(0, to - pm.exp), nx + 82, ny - 4, 6, 12, a, 2);
     drawShopBar(m, nx + 16, ny + 9, 1, 1, 0, a);
     drawShopBar(m, nx + 15, ny + 8, float(pm.exp - from), float(std::max(1, to - from)), 3, a);
 }
@@ -1901,9 +1919,9 @@ void campRefreshList(App& app) {
 // Items: the next category that holds anything, `dir` from the current (the current one too if 0)
 void campNextCategory(App& app, int dir) {
     App::Camp& c = app.camp;
-    const int n = campui::kCategories;
-    for (int k = dir ? 1 : 0; k <= n; ++k) {
-        const int cat = ((c.category + dir * k) % n + n) % n;
+    const int n = campui::kCategories, step = dir ? dir : 1; // (0: the current, then on to the right - with 0 as the
+    for (int k = dir ? 1 : 0; k <= n; ++k) {                      // step every try was the current one)
+        const int cat = ((c.category + step * k) % n + n) % n;
         if (!campItems(app, cat).empty() || k == n) {
             c.category = cat;
             break;
@@ -3822,6 +3840,12 @@ void openResumePrompt(App& app) { // TitlePrc 0x1a
 void offerResume(App& app) {
     if (app.resumePrompt || app.resumeNotice || !app.persist) return;
     if (!cr::readSave(savePath(app, "resume.dat"), app.resumeData)) return;
+    // a point older than the save is one the save couldn't remove (saveGame): ended by it, not offered
+    // over it (taking it up would put the older game in play over the newer save)
+    if (cr::SaveData d; cr::readSave(dataPath(app), d) && d.savedAt > app.resumeData.savedAt) {
+        SDL_RemovePath(savePath(app, "resume.dat").c_str());
+        return;
+    }
     cr::splitSharedGenes(app.resumeData.game, app.itemTable);
     if (!allPairsFlags(app).flag(0x44) && !app.game.flag(0x44) && !app.interruptShown) { // 0x16
         app.game.setFlag(0x44, true);
@@ -3846,7 +3870,10 @@ void answerResume(App& app, bool yes, bool cancelled) {
     if (app.resumePrompt != 1) return;
     app.resumePrompt = 2; // 0x1c: the windows go
     app.resumeYes = yes;
-    SDL_RemovePath(savePath(app, "resume.dat").c_str()); // used up either way, as the original's
+    // used up either way, as the original's - No's at once, Yes's as it is taken up (stepResume): the
+    // original removed it here, so a game closed in the fade or a load that failed lost the point
+    if (!yes && !SDL_RemovePath(savePath(app, "resume.dat").c_str()) && SDL_GetPathInfo(savePath(app, "resume.dat").c_str(), nullptr))
+        SDL_Log("resume.dat: not removed (%s)", SDL_GetError());
     menuSound(app, cancelled ? se::kBack : se::kChoose); // Yes and No alike (ComUty_YesNoChoicePosProc's SE 0x93; the Vita's × 0x94)
     if (!yes) { app.resumeIn = 7; return; } // 0x1d: 4, counted below zero in 0x1e, then TitleClr
     // Yes (0x1d): the music off, black over 10 frames, ten counted below zero, then the load (stepResume)
@@ -3889,7 +3916,16 @@ void stepResume(App& app) {
     if (app.resumeIn > 0 && --app.resumeIn == 0) {
         app.resumePrompt = 0;
         if (!app.resumeYes) titleStart(app);
-        else if (!applySave(app, app.resumeData)) { menuSound(app, se::kBuzzer); titleStart(app); }
+        else {
+            // removed before the load (whose field may write a new point), written back if the load fails
+            const std::string resume = savePath(app, "resume.dat");
+            SDL_RemovePath(resume.c_str());
+            if (!applySave(app, app.resumeData)) {
+                cr::writeSave(resume, app.resumeData);
+                menuSound(app, se::kBuzzer);
+                titleStart(app);
+            }
+        }
     }
 }
 
@@ -5014,7 +5050,10 @@ void manualClick(App& app, float px, float py) {
 // (29, rocking by _gafMoveTbl) over x 360..480; Left / Right (the port's) turn it as well.
 constexpr int kScenarioWord[2] = {12, 17};
 
-bool laterPairsOpen(const App& app) { return allPairsFlags(app).flag(31); } // StartSet: the second page
+// StartSet's flags, read as the page opens (allPairsFlags reads and folds the save: not for every draw
+// and step - the art, the hints and the input ask each frame); nothing on the page changes them
+struct CharSelectFlags { bool later = false, card = false; } charSelectFlags;
+bool laterPairsOpen(const App& app) { return app.charSelectOpen ? charSelectFlags.later : allPairsFlags(app).flag(31); } // StartSet: the second page
 
 
 void openCharSelect(App& app) {
@@ -5025,6 +5064,7 @@ void openCharSelect(App& app) {
     app.renderer.destroy(app.charSelectArt);
     app.renderer.destroy(app.charSelectArt2);
     const cr::GameState g = allPairsFlags(app);
+    charSelectFlags.later = g.flag(31), charSelectFlags.card = g.flag(0x643);
     cr::Image img;
     if (loadImage(app, g.flag(0x6a2) || g.flag(0x4bd) ? "chara2.mct" : "chara1.mct", img)) app.charSelectArt = app.renderer.upload(img);
     if (g.flag(31) && loadImage(app, "chara3.mct", img)) app.charSelectArt2 = app.renderer.upload(img);
@@ -5043,7 +5083,7 @@ float pageTop(const App& app) { return app.renderer.phoneLayout() ? -388.0f : -4
 // StartSet: flag 0x643 - the card (serect 28 at (DAT_e59a8, 24)) slides in, 16 a frame, as the second
 // page settles (StartPrc 7) and out before it goes back up (5); __Start_ChangeModeCardProc's ends,
 // the iPad's (e59bc / e59b8): -16 / -176 (the iPhone's 0 / -160)
-bool modeCard(const App& app) { return allPairsFlags(app).flag(0x643); }
+bool modeCard(const App& app) { return app.charSelectOpen ? charSelectFlags.card : allPairsFlags(app).flag(0x643); }
 float cardIn(const App& app) { return app.renderer.phoneLayout() ? 0.0f : -16.0f; }
 float cardOut(const App& app) { return app.renderer.phoneLayout() ? -160.0f : -176.0f; }
 void charSelectTurn(App& app) { // the second page, once it's open
@@ -5777,9 +5817,11 @@ void startNewGame(App& app, int scenario) {
 // The title, as the game boots: area 0 (j001_t99) and its EvrStart 0 - the logos, the title
 // picture and music, then the title menu. Also "Return to Title".
 // __menuu_TitleClr's Load_SaveData: the title goes back to the saved block, and the play time is in
-// it - the one save the game keeps for all four pairs; here the newest of their slots (none:
-// prty_init_all's 0). A pair's new game (prty_init_new) leaves it, so it counts on across pairs
+// it - the one save the game keeps for all four pairs: data.dat's, else (an older version's saves, not
+// yet folded into it) the newest of their slots (none: prty_init_all's 0). A pair's new game
+// (prty_init_new) leaves it, so it counts on across pairs
 double savedPlaySeconds(const App& app) {
+    if (cr::SaveData d; cr::readSave(dataPath(app), d)) return d.playSeconds; // (saveGame writes only data.dat)
     double seconds = 0;
     bool any = false;
     int64_t newest = 0;
