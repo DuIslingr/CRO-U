@@ -247,14 +247,22 @@ std::string saveDir() {
         if (!had || SDL_GetPathInfo(marker.c_str(), nullptr)) { // (a first portable start: an earlier per-user install's saves and settings come along, copied)
             const std::string old = perUserDir();
             if (isDir(old) && old != d) {
-                if (SDL_IOStream* m = SDL_IOFromFile(marker.c_str(), "wb")) SDL_CloseIO(m);
+                SDL_IOStream* m = SDL_IOFromFile(marker.c_str(), "wb");
+                if (!m || !SDL_CloseIO(m)) { // (unmarked, a copy cut short would pass for a whole one next start)
+                    SDL_Log("user folder: %s can't be marked (%s) - the per-user folder for now", marker.c_str(), SDL_GetError());
+                    return old;
+                }
                 if (!copyTree(old, d, d)) {
                     SDL_Log("user folder: %s not fully copied into %s - the per-user folder for now", old.c_str(), d.c_str());
                     return old;
                 }
                 SDL_Log("user folder: %s, the files of %s copied in", d.c_str(), old.c_str());
             }
-            SDL_RemovePath(marker.c_str());
+            // (a marker left would copy the older per-user files over the portable folder's newer ones next start)
+            if (!SDL_RemovePath(marker.c_str()) && SDL_GetPathInfo(marker.c_str(), nullptr)) {
+                SDL_Log("user folder: %s can't be removed (%s) - the per-user folder for now", marker.c_str(), SDL_GetError());
+                return isDir(old) ? old : perUserDir();
+            }
         }
         return d;
     }();

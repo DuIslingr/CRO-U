@@ -274,11 +274,23 @@ bool readData(const App& app, cr::SaveData& d) {
     return true;
 }
 
+// data.dat there but not readable (damaged, a newer version's): readData shows the older slots in its place,
+// and nothing writes over it unasked
+static bool dataUnreadable(const App& app) {
+    cr::SaveData t;
+    return SDL_GetPathInfo(dataPath(app).c_str(), nullptr) && !cr::readSave(dataPath(app), t);
+}
+
 // SaveData_Save: the game into data.dat, the scenario in play's place with it (the other's kept)
 bool saveGame(App& app) {
     cr::SaveData s = captureSave(app);
     cr::SaveData old;
     if (readData(app, old)) s.places = old.places;
+    if (dataUnreadable(app)) { // (the player's save goes in, the unreadable one kept beside it first)
+        const std::string keep = savePath(app, ("data-unreadable-" + std::to_string(int64_t(std::time(nullptr))) + ".dat").c_str());
+        if (!SDL_CopyFile(dataPath(app).c_str(), keep.c_str())) return false;
+        SDL_Log("data.dat: can't be read - kept as %s before saving over it", keep.c_str());
+    }
     s.setPlace(s.game.scenario, s.placeInPlay());
     s.game.vars[9] = 0; // (SaveData_Save: the saved copy's var 9, +0x2c8, written as 0)
     if (!cr::writeSave(dataPath(app), s)) return false;
@@ -3839,6 +3851,10 @@ void openResumePrompt(App& app) { // TitlePrc 0x1a
 
 void offerResume(App& app) {
     if (app.resumePrompt || app.resumeNotice || !app.persist) return;
+    { // (a point a crash during its load left aside: still the player's, put back)
+        const std::string resume = savePath(app, "resume.dat"), held = resume + ".loading";
+        if (!SDL_GetPathInfo(resume.c_str(), nullptr) && SDL_GetPathInfo(held.c_str(), nullptr)) SDL_RenamePath(held.c_str(), resume.c_str());
+    }
     if (!cr::readSave(savePath(app, "resume.dat"), app.resumeData)) return;
     // a point older than the save is one the save couldn't remove (saveGame): ended by it, not offered
     // over it (taking it up would put the older game in play over the newer save)
@@ -3917,11 +3933,17 @@ void stepResume(App& app) {
         app.resumePrompt = 0;
         if (!app.resumeYes) titleStart(app);
         else {
-            // removed before the load (whose field may write a new point), written back if the load fails
-            const std::string resume = savePath(app, "resume.dat");
-            SDL_RemovePath(resume.c_str());
-            if (!applySave(app, app.resumeData)) {
-                cr::writeSave(resume, app.resumeData);
+            // set aside before the load (whose field may write a new point): put back if the load fails,
+            // removed once it took - never gone while the load can still fail (offerResume puts back one a
+            // crash in the load left aside)
+            const std::string resume = savePath(app, "resume.dat"), held = resume + ".loading";
+            const bool aside = SDL_RenamePath(resume.c_str(), held.c_str());
+            if (!aside) SDL_RemovePath(resume.c_str());
+            if (applySave(app, app.resumeData)) {
+                if (aside) SDL_RemovePath(held.c_str());
+            } else {
+                if (!(aside && SDL_RenamePath(held.c_str(), resume.c_str())) && !cr::writeSave(resume, app.resumeData))
+                    SDL_Log("resume.dat: not put back (%s)", SDL_GetError());
                 menuSound(app, se::kBuzzer);
                 titleStart(app);
             }
@@ -5511,8 +5533,10 @@ bool titleAnnounce(App& app) {
             if (g.flag(0x65 + i) && !g.flag(0x76 + i)) g.setFlag(0x76 + i, true);
     bool voices = false;
     if (g.flag(0x6b) && !g.flag(0x75)) g.setFlag(0x75, true), voices = true;
-    if (haveData && g.flags != before) cr::writeSave(dataPath(app), d); // (the marks go with the save)
-    else if (!haveData && g.flags != before) { // (or with the settings, until there is one)
+    // (the marks go with the save - not one read from the older slots over a data.dat that can't be read)
+    const bool own = haveData && !dataUnreadable(app);
+    if (own && g.flags != before) cr::writeSave(dataPath(app), d);
+    else if (!own && g.flags != before) { // (or with the settings, until there is one)
         for (int f = 0x6f; f <= 0x7b; ++f)
             if (g.flag(f)) markSeen(app, f);
     }

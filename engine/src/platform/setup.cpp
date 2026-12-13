@@ -1196,10 +1196,35 @@ bool gameObb(const SetupGame& g, const std::string& entry) {
     return n.compare(0, 5, "main.") == 0 && endsWith(n, ("." + lowered(g.package) + ".obb").c_str());
 }
 
+// android/'s file `to` about to be replaced: the one there set aside as <to>.old (`kept`), put back by undoAndroid when
+// the release doesn't make it whole - once per try: a file replaced again keeps the first one set aside
+void setAside(const std::string& to, std::vector<std::string>& kept) {
+    if (!SDL_GetPathInfo(to.c_str(), nullptr)) return;
+    if (std::find(kept.begin(), kept.end(), to) == kept.end()) {
+        SDL_RemovePath((to + ".old").c_str());
+        if (SDL_RenamePath(to.c_str(), (to + ".old").c_str())) return kept.push_back(to);
+    }
+    SDL_RemovePath(to.c_str());
+}
+// a try's changes to android/ undone: what it made gone - a pick moved in from staging moved back there, for the
+// next folder's try -, the files it replaced put back
+void undoAndroid(const std::vector<std::string>& made, const std::vector<std::string>& kept,
+                 const std::vector<std::pair<std::string, std::string>>& moved = {}) {
+    for (const std::string& m : made) {
+        const auto it = std::find_if(moved.begin(), moved.end(), [&](const std::pair<std::string, std::string>& x) { return x.first == m; });
+        if (it == moved.end() || !SDL_RenamePath(m.c_str(), it->second.c_str())) SDL_RemovePath(m.c_str());
+    }
+    for (const std::string& k : kept) SDL_RenamePath((k + ".old").c_str(), k.c_str());
+}
+// (the try made it whole: the files it replaced gone)
+void dropKept(const std::vector<std::string>& kept) {
+    for (const std::string& k : kept) SDL_RemovePath((k + ".old").c_str());
+}
+
 // `bundle`'s OBB and APKs unpacked into `dest` (each by .part, those there already at their size
-// kept); `made` what was written. A .zip without the game's OBB isn't one (not any zip lying there)
+// kept); `made` what was written, `kept` what it replaced (set aside). A .zip without the game's OBB isn't one
 bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::string& dest, std::vector<std::string>& made,
-                     std::string* error, const std::function<void(double)>& progress = {}) {
+                     std::vector<std::string>& kept, std::string* error, const std::function<void(double)>& progress = {}) {
     std::FILE* f = std::fopen(bundle.c_str(), "rb");
     if (!f) return fail(error, tr("can't be opened"), Failed::CantBe);
     std::vector<ZipEntry> all, parts;
@@ -1222,7 +1247,7 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
         ok = unpackEntry(f, e, part, error, [&](uint64_t n) {
             if (progress && total) progress(double(done + n) / double(total));
         });
-        if (ok) SDL_RemovePath(to.c_str()), ok = SDL_RenamePath(part.c_str(), to.c_str()) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBe);
+        if (ok) setAside(to, kept), ok = SDL_RenamePath(part.c_str(), to.c_str()) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBe);
         if (!ok) {
             SDL_RemovePath(part.c_str());
             break;
@@ -1386,20 +1411,17 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                 const std::string a = r + "android/";
                 if (!isDir(a) && !SDL_CreateDirectory(a.c_str())) return 0;
                 copy.done = 0;
-                std::vector<std::string> made, spent; // (spent: staged bundles unpacked - gone once this root took the release)
+                std::vector<std::string> made, kept, spent; // (spent: staged bundles unpacked - gone once this root took the release)
                 std::vector<std::pair<std::string, std::string>> moved; // (a staged pick moved in, and where it was)
-                // (a failed attempt gives the staged picks back - moved home, not deleted - for the next root to try)
-                auto undo = [&] {
-                    for (const auto& [to, from] : moved) SDL_RenamePath(to.c_str(), from.c_str());
-                    for (const std::string& m : made)
-                        if (std::none_of(moved.begin(), moved.end(), [&](const auto& x) { return x.first == m; })) SDL_RemovePath(m.c_str());
-                };
+                // (a failed attempt gives the staged picks back - moved home, not deleted - for the next root to try,
+                // and puts back the files it replaced)
+                auto undo = [&] { undoAndroid(made, kept, moved); };
                 for (const std::string& f : files) {
                     if (androidBundle(f)) { // (an .xapk / .apks: its OBB and APKs unpacked into android/, not the bundle copied - read as they are)
                         const uint64_t at = copy.done, size = fileBytes(f);
                         std::vector<std::string> parts;
                         std::string why;
-                        const bool got = unbundleAndroid(g, f, a, parts, &why, [&](double v) {
+                        const bool got = unbundleAndroid(g, f, a, parts, kept, &why, [&](double v) {
                             copy.done = at + uint64_t(v * double(size));
                             if (total) bar.show(double(copy.done) / double(total));
                         });
@@ -1417,7 +1439,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                     }
                     const std::string to = a + baseName(f);
                     const bool placed = staged(f) ? SDL_RenamePath(f.c_str(), (to + ".part").c_str()) : copy.file(f, to + ".part"); // (a pick copied in: moved)
-                    if (!placed || (SDL_RemovePath(to.c_str()), !SDL_RenamePath((to + ".part").c_str(), to.c_str()))) {
+                    if (!placed || (setAside(to, kept), !SDL_RenamePath((to + ".part").c_str(), to.c_str()))) {
                         if (placed && staged(f)) SDL_RenamePath((to + ".part").c_str(), f.c_str()); // (home again)
                         else SDL_RemovePath((to + ".part").c_str());
                         undo();
@@ -1434,9 +1456,15 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                         char** names = SDL_GlobDirectory(d.c_str(), "*.apk", SDL_GLOB_CASEINSENSITIVE, &count);
                         for (int k = 0; names && k < count && !g.androidOk(a); ++k) {
                             const std::string from = d + names[k], to = a + names[k];
-                            if (fileBytes(from) > (uint64_t(256) << 20) || !copy.file(from, to)) continue; // (an APK, not a game's data)
-                            if (g.androidOk(a)) made.push_back(to);
-                            else SDL_RemovePath(to.c_str());
+                            if (fileBytes(from) > (uint64_t(256) << 20) || !copy.file(from, to + ".part")) continue; // (an APK, not a game's data)
+                            const bool had = std::find(kept.begin(), kept.end(), to) != kept.end();
+                            setAside(to, kept);
+                            if (SDL_RenamePath((to + ".part").c_str(), to.c_str()) && g.androidOk(a)) {
+                                made.push_back(to);
+                                continue;
+                            }
+                            SDL_RemovePath((to + ".part").c_str()), SDL_RemovePath(to.c_str());
+                            if (!had && !kept.empty() && kept.back() == to) SDL_RenamePath((to + ".old").c_str(), to.c_str()), kept.pop_back(); // (the one there before, back)
                         }
                         SDL_free(names);
                     }
@@ -1445,6 +1473,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                     notGame = true;
                     return -1;
                 }
+                dropKept(kept);
                 for (const std::string& f : spent) SDL_RemovePath(f.c_str());
                 dest = a;
                 return 1;
@@ -1957,16 +1986,17 @@ bool installDroppedAndroid(const SetupGame& g, const std::string& folder, bool q
     bool any = false;
     for (const std::string& b : bundles) {
         SDL_Log("setup: %s in %s, unpacking it", baseName(b).c_str(), a.c_str());
-        std::vector<std::string> made;
+        std::vector<std::string> made, kept;
         std::string why;
         bool ok;
         {
             Progress bar(g.title, trf("Unpacking {0} ...", {baseName(b)}));
-            ok = unbundleAndroid(g, b, a, made, &why, [&](double v) { bar.show(v); });
+            ok = unbundleAndroid(g, b, a, made, kept, &why, [&](double v) { bar.show(v); });
         }
         const bool whole = ok && (!g.androidOk || g.androidOk(a));
+        if (!ok) undoAndroid(made, kept);
+        else dropKept(kept);
         if (!ok) {
-            for (const std::string& m : made) SDL_RemovePath(m.c_str());
             const bool other = endsWith(lowered(b), ".zip") && lastFailed() == Failed::NotInIt; // (any zip lying there: not said)
             note(g, trf("{0} can't be unpacked: {1}", {baseName(b), why}), quiet || other);
         } else if (whole) {

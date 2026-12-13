@@ -931,10 +931,10 @@ inline std::string install(const Plan &plan, const std::string &destination) {
             try {
                 auto target = dest / fs::u8path(name);
                 if (existing.count(name)) {
-                    // (copied beside it, then renamed over: a copy failing halfway leaves the live file as it
-                    // was, not half a save - the backup stays either way)
-                    auto temporary = target;
-                    temporary += ".restore";
+                    // (copied into the import's own staging folder - same disk, nothing of the player's there -,
+                    // then renamed over: a copy failing halfway leaves the live file as it was, not half a save;
+                    // the backup stays either way)
+                    const auto temporary = stage / fs::u8path(".restore-" + name);
                     try {
                         fs::copy_file(backup / fs::u8path(name), temporary, fs::copy_options::overwrite_existing);
                         fs::rename(temporary, target);

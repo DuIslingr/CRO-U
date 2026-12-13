@@ -431,10 +431,12 @@ public:
             createQuadPipelines();
             destroyTarget();
         }
+        // (the window's own size: a target rebuilt for MSAA's sake - the upscaler off after DLSS failed - is not a
+        // new size, or DLSS's failure cleared there would flip MSAA and the target every frame)
+        if (w != frameW_ || h != frameH_) frameW_ = w, frameH_ = h, dlss_.sizesChanged();
         if (w != targetW_ || h != targetH_) {
             vkDeviceWaitIdle(device_);
             destroyTarget();
-            dlss_.sizesChanged();
             if (!createTarget(w, h)) {
                 // No frame to draw into (out of memory): nothing is recorded - every draw sees no command buffer
                 // and endFrame no frame - and an empty batch signals the fence just reset, for its next wait
@@ -1736,8 +1738,14 @@ private:
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cb;
         vkResetFences(device_, 1, &uploadFence_);
-        if (!ok(vkQueueSubmit(queue_, 1, &si, uploadFence_))) return false;
-        return ok(vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX));
+        if (!ok(vkQueueSubmit(queue_, 1, &si, uploadFence_))) return false; // (refused: nothing of it runs)
+        // submitted: the callers free what it uses on a false, so false only once it is done or the device is
+        // lost (then nothing runs) - a wait that failed (out of memory) says nothing of the copy, so again
+        VkResult r = VK_SUCCESS;
+        for (int tries = 0; tries < 8; ++tries)
+            if ((r = vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX)) == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) break;
+        if (r != VK_SUCCESS && r != VK_ERROR_DEVICE_LOST) vkDeviceWaitIdle(device_);
+        return ok(r);
     }
 
     bool createImage(int w, int h, VkFormat format, VkImageUsageFlags usage, VkImage& image, Alloc& mem, int samples = 1) {
@@ -1994,6 +2002,7 @@ private:
     int errors_ = 0;
     // Offscreen target
     int targetW_ = 0, targetH_ = 0;
+    int frameW_ = 0, frameH_ = 0; // (beginFrame's last size asked for)
     VkImage colorImage_ = VK_NULL_HANDLE, depthImage_ = VK_NULL_HANDLE;
     VkImageView colorView_ = VK_NULL_HANDLE, depthView_ = VK_NULL_HANDLE;
     Alloc colorMem_, depthMem_;
