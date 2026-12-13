@@ -136,6 +136,11 @@ int main() {
     check(!cr::vitaHoldsCopy(g, other), "the other games' trilogy folder isn't CRO's copy");
     put(other + "vita/PCSG00457.lock"), put(other + "vita/PCSG00457.carried"), put(other + "vita/PCSG00457.part/CR1.self");
     check(!cr::vitaHoldsCopy(g, other), "the shared lock, a carry list or a staged copy beside it isn't CRO's copy either");
+    put(other + "vita/PCSG00457.old/CR2/marker.txt");
+    check(!cr::vitaHoldsCopy(g, other), "nor the other games' folder set aside as .old");
+    put(other + "vita/PCSG00457.old/CRO.self");
+    check(cr::vitaHoldsCopy(g, other), "a .old with CRO in it is");
+    fs::remove_all(fs::u8path(other + "vita/PCSG00457.old"), ec);
     fs::remove(fs::u8path(other + "vita/PCSG00457.carried"), ec), fs::remove_all(fs::u8path(other + "vita/PCSG00457.part"), ec);
     put(other + "vita/PCSG00457/CRO.self");
     check(cr::vitaHoldsCopy(g, other), "with CRO's program in it, it is");

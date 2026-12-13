@@ -1487,7 +1487,8 @@ bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
         const std::string t = v + n + "/";
         bool own = false;
         for (const std::string& x : trilogyEntries(g.trilogyDir)) own = own || present(t + x);
-        if (n == "PCSG00457" && realDir(t) && !own) others = true;
+        // (a PCSG00457.old a setup cut short left beside it: as the folder - a copy only with this game in it)
+        if ((n == "PCSG00457" || n == "PCSG00457.old") && realDir(t) && !own) others = true;
         else more = true;
     }
     return more || !others;
