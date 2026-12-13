@@ -239,13 +239,21 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (locked) {
         lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
         if (!lock->held) return why = "Another setup of the game is running. Let it finish, then try again.", -1;
-        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone)
+        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone, and a copy set aside as <name>.old/
+        // till the new one was in: put back where the new one isn't there, else gone)
         for (const char* kind : {"ios", "android", "vita", "translation"}) {
             const fs::path dir = fs::u8path(folder + kind);
             if (!fs::is_directory(dir, ec)) continue;
+            std::vector<fs::path> olds;
             for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
                 const std::string name = e.path().filename().u8string();
                 if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
+                else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".old") == 0 && fs::is_directory(e.path(), ec)) olds.push_back(e.path());
+            }
+            for (const fs::path& old : olds) {
+                const fs::path back = fs::path(old).replace_extension();
+                if (!fs::exists(fs::symlink_status(back, ec))) fs::rename(old, back, ec);
+                else fs::remove_all(old, ec);
             }
         }
         fs::remove_all(fs::u8path(folder + ".picked"), ec);

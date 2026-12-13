@@ -27,8 +27,9 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted - not the setup's unfinished <name>.part/ (an import
-// still being copied, or cut short: its sys.evt there before the rest)
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part/ (an import
+// still being copied, or cut short: its sys.evt there before the rest) and <name>.old/ (the copy it replaces, set aside
+// till the new one is in)
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
@@ -36,6 +37,7 @@ std::vector<std::string> subfolders(const std::string& dir) {
     for (int i = 0; names && i < count; ++i) {
         const std::string n = names[i];
         if (n.size() >= 5 && n.compare(n.size() - 5, 5, ".part") == 0) continue;
+        if (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0) continue;
         if (isDir(dir + n)) out.push_back(withSlash(dir + n));
     }
     SDL_free(names);

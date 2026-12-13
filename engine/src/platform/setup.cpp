@@ -98,6 +98,27 @@ void removeTree(const std::string& dir) {
     if (ec) SDL_Log("setup: %s not removed: %s", d.c_str(), ec.message().c_str());
 }
 
+// `part` (a finished copy, checked) put in place as `done`: the copy there before set aside as <done>.old/ until the
+// new one is there - put back when the rename fails -, then removed; never a failure that leaves neither. A <done>.old/
+// there already is a run cut short's: without its <done>/ (stopped between the two renames) the only copy there - put
+// back first, not removed -; beside it, the leftover of one that finished. False: `part` left where it is, for the
+// caller to remove (CR1-U's)
+bool publishDir(const std::string& part, const std::string& done) {
+    std::string d = done;
+    while (d.size() > 1 && (d.back() == '/' || d.back() == '\\')) d.pop_back();
+    const std::string old = d + ".old";
+    if (isDir(old) && !exists(d) && !SDL_RenamePath(old.c_str(), d.c_str())) return false; // (not put back: not risked)
+    const bool had = isDir(done);
+    if (isDir(old)) removeTree(old);
+    if (had && !SDL_RenamePath(d.c_str(), old.c_str())) return false;
+    if (!SDL_RenamePath(part.c_str(), done.c_str())) {
+        if (had) SDL_RenamePath(old.c_str(), d.c_str());
+        return false;
+    }
+    if (had) removeTree(old);
+    return true;
+}
+
 // ---- copying, its bytes counted (the progress bar's)
 
 uint64_t fileBytes(const std::string& p) {
@@ -627,8 +648,7 @@ bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& a
     if (!ok) return removeTree(part), false;
     // (judged before anything is replaced: a rejected .ipa leaves the working app in place)
     if (accept && !accept(part)) return removeTree(part), fail(error, tr("not an iOS app"), Failed::NotInIt);
-    if (isDir(done)) removeTree(done); // (an earlier unpacking of the same: replaced)
-    if (!SDL_RenamePath(part.c_str(), done.c_str())) return removeTree(part), fail(error, trf("{0}: can't be made", {done}), Failed::CantBe);
+    if (!publishDir(part, done)) return removeTree(part), fail(error, trf("{0}: can't be made", {done}), Failed::CantBe); // (an earlier unpacking of the same: replaced)
     app = done;
     return true;
 }
@@ -806,11 +826,10 @@ std::string unpackPatch(const SetupGame& g, const std::string& archive, const st
     const std::string own = patchFolder(u, g.vitaId);
     if (!g.patchOk(own)) return removeTree(u), fail(error, trf("no fan translation in it (its rePatch/{0}/)", {g.vitaId})), std::string();
     const std::string named = patchDir(g, own), done = t + named + "/", older = t + g.vitaId + "/";
-    if (isDir(done)) removeTree(done);
-    if (named != g.vitaId && isDir(older) && patchDir(g, older) == named) removeTree(older); // (an earlier version's translation/<id>/ of this one's language)
-    const bool moved = SDL_RenamePath(own.c_str(), done.c_str());
+    const bool moved = publishDir(own, done); // (the one there before kept until this one is in place)
     if (isDir(u)) removeTree(u);
     if (!moved) return fail(error, trf("{0}: can't be made", {done}), Failed::CantBe), std::string();
+    if (named != g.vitaId && isDir(older) && patchDir(g, older) == named) removeTree(older); // (an earlier version's translation/<id>/ of this one's language)
     return done;
 }
 
@@ -1154,11 +1173,10 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
             if (!why.empty()) return removeTree(part), notGame = true, -1;
         }
     }
-    if (isDir(done)) removeTree(done);
-    if (!SDL_RenamePath(part.c_str(), done.c_str())) return removeTree(part), 0;
-    const std::string gameDir = in.trilogy ? done + tri + "/" : done;
-    if (!g.vitaOk(gameDir) && !g.vitaOk(done)) return removeTree(done), notGame = true, -1;
-    dest = gameDir;
+    // (checked before the copy there before is touched: one the port doesn't read leaves that one as it was)
+    if (!g.vitaOk(in.trilogy ? part + tri + "/" : part) && !g.vitaOk(part)) return removeTree(part), notGame = true, -1;
+    if (!publishDir(part, done)) return removeTree(part), 0; // (the one there before kept until this one is in place)
+    dest = in.trilogy ? done + tri + "/" : done;
     return 1;
 }
 
@@ -1371,8 +1389,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                     const std::string part = r + "ios/" + baseName(dir) + ".part/", done = r + "ios/" + baseName(dir) + "/";
                     copy.done = 0;
                     if (!copy.tree(dir, part)) return removeTree(part), 0;
-                    if (isDir(done)) removeTree(done);
-                    if (!SDL_RenamePath(part.c_str(), done.c_str())) return removeTree(part), 0;
+                    if (!publishDir(part, done)) return removeTree(part), 0; // (the one there before kept until this one is in place)
                     app = done;
                     return 1;
                 });
@@ -1636,8 +1653,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                 if (!from.empty() && withSlash(from) == t0 + named + "/") out.patch = withSlash(from); // (copied in where it belongs)
                 else if (!from.empty() && !staged(from) && from.compare(0, t0.size(), t0) == 0) { // (copied in elsewhere in translation/: moved to translation/<id>/)
                     const std::string done = t0 + named + "/";
-                    if (isDir(done)) removeTree(done);
-                    if (SDL_RenamePath(from.c_str(), done.c_str())) out.patch = done;
+                    if (publishDir(from, done)) out.patch = done; // (the one there before kept until this one is in place)
                     else tell(g, trf("The fan translation can't be moved to {0}", {done}));
                 } else if (!from.empty()) {
                     Progress pbar(g.title, tr("Copying the fan translation ..."));
@@ -1649,8 +1665,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                         if (isDir(part)) removeTree(part);
                         pc.done = 0;
                         if (!pc.tree(from, part)) return removeTree(part), 0;
-                        if (isDir(done)) removeTree(done);
-                        if (!SDL_RenamePath(part.c_str(), done.c_str())) return removeTree(part), 0;
+                        if (!publishDir(part, done)) return removeTree(part), 0; // (the one there before kept until this one is in place)
                         to = done;
                         return 1;
                     });
