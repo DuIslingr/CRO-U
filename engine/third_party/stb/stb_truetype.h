@@ -1556,7 +1556,10 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
          if (offset == 0)
             return (stbtt_uint16) (unicode_codepoint + ttSHORT(data + index_map + 14 + segcount*4 + 2 + 2*item));
 
-         return ttUSHORT(data + offset + (unicode_codepoint-start)*2 + index_map + 14 + segcount*6 + 2 + 2*item);
+         { // (CRO-U: the OpenType spec adds idDelta to a non-zero glyph-array entry; upstream leaves it out)
+            stbtt_uint16 g = ttUSHORT(data + offset + (unicode_codepoint-start)*2 + index_map + 14 + segcount*6 + 2 + 2*item);
+            return g ? (stbtt_uint16) (g + ttSHORT(data + index_map + 14 + segcount*4 + 2 + 2*item)) : 0;
+         }
       }
    } else if (format == 12 || format == 13) {
       stbtt_uint32 ngroups = ttULONG(data+index_map+12);
