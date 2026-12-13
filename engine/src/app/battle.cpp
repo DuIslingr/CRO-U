@@ -987,7 +987,7 @@ void settleBattle(App& app) {
     }
     rs.count = (most + 1) * 60;
     rs.expTotal = b.rules.expGained * (b.rules.doubleExp ? 2 : 1) * std::max(1, b.rules.expScale); // (Cheats: EXP Multiplier)
-    rs.ozTotal = b.rules.ozGained * (b.rules.doubleOz ? 2 : 1);
+    rs.ozTotal = b.rules.ozTotal(); // (as added to the purse: calc 36 doubles the earnings, not the stolen Oz come back)
     rs.purseTo = app.game.oz;
     rs.shownPurse = float(std::max(0, rs.purseTo - (b.rules.outcome() == 2 ? rs.ozTotal : 0)));
     auto addItem = [&](int item) {

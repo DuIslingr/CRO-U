@@ -1171,6 +1171,7 @@ struct App {
     // stepping the game itself, a new room) is drawn as it is.
     struct Between {
         bool valid = false;
+        bool cut = false; // the step placed the leader (a warp): shown where it put him, at once
         float alpha = 1;
         cr::Vec3 walker[2];
         float heading[2] = {0, 0}, playerAlpha[2] = {1, 1};

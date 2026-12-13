@@ -42,7 +42,7 @@ the first game.
 |---|---|
 | Linux (x86_64) | Supported, and where most testing happens. Vulkan or OpenGL. |
 | Windows (x64) | Supported; tested under Wine. Vulkan or OpenGL. |
-| macOS 11+ | Built by CI; not yet played on real hardware. Vulkan needs macOS 12+ (the bundled MoltenVK's minimum); macOS 11 runs OpenGL. |
+| macOS 11+ | Built by CI; not yet played on real hardware. Vulkan needs macOS 12+ (the bundled MoltenVK's minimum); on macOS 11 the game falls back to OpenGL, untested. |
 | Android 7+ | Built by CI; not yet played on real hardware. |
 | iPhone / iPad (iOS 15+) | Built by CI as an unsigned `.ipa`; little tested. |
 | The game | Both scenarios play from the opening to their endings. |
