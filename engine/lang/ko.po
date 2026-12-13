@@ -608,6 +608,10 @@ msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "Payload/<name>.app이 없습니다(iOS 앱이 아님)"
 
 #: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "iOS 앱이 아닙니다"
+
+#: src/platform/setup.cpp
 msgid "{0}: can't be made"
 msgstr "{0}: 만들 수 없습니다"
 

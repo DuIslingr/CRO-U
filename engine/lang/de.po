@@ -629,6 +629,10 @@ msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "kein Payload/<name>.app darin – keine iOS-App"
 
 #: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "keine iOS-App"
+
+#: src/platform/setup.cpp
 msgid "{0}: can't be made"
 msgstr "{0}: kann nicht angelegt werden"
 

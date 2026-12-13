@@ -46,6 +46,19 @@ int main() {
         const std::vector<uint8_t> k = hex("000102030405060708090a0b0c0d0e0f"), p = hex("00112233445566778899aabbccddeeff");
         crypto::aesEcbEncrypt(p.data(), d, 16, k.data());
         same(d, "69c4e0d86a7b0430d8cdb78070b4c55a", "AES-128 (FIPS-197 C.1)");
+        const std::vector<uint8_t> k256 = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+        uint8_t zero[16] = {}; // (one CBC block from a zero IV is the cipher itself: AES-256 is CBC-only here, a SELF's)
+        if (!crypto::aesCbcEncrypt(p.data(), d, 16, k256.data(), 256, zero)) ++problems, std::fprintf(stderr, "vita pfs FAILED: AES-256 refused\n");
+        same(d, "8ea2b7ca516745bfeafc49904b496089", "AES-256 (FIPS-197 C.3)");
+        // CBC in place, in two calls: the IV the first leaves is the one the second needs (the PFS reads by sector)
+        uint8_t iv[16], plain[32], buf[32];
+        for (int i = 0; i < 32; ++i) plain[i] = uint8_t(i * 7 + 1);
+        for (int i = 0; i < 16; ++i) iv[i] = uint8_t(0xa0 + i);
+        crypto::aesCbcEncrypt(plain, buf, 32, k.data(), 128, iv);
+        for (int i = 0; i < 16; ++i) iv[i] = uint8_t(0xa0 + i);
+        crypto::aesCbcDecrypt(buf, buf, 16, k.data(), 128, iv);
+        crypto::aesCbcDecrypt(buf + 16, buf + 16, 16, k.data(), 128, iv);
+        if (std::memcmp(buf, plain, 32) != 0) ++problems, std::fprintf(stderr, "vita pfs FAILED: AES-CBC in place across two calls\n");
     }
 
     // the keys (the spec's vectors: klicensee 00 01 .. 0F)
