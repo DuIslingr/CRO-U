@@ -216,6 +216,17 @@ def omega_saves(data, stamp):
     return saves
 
 
+def cr2_options(system):
+    """The system save's options (+0x80, Cr3OptionData: the BGM, SE and voice volumes as floats - 50.0 a
+    fresh one's - then the language, then the screen's byte) as CR2-U's "options" line wants them: the
+    language, the quality, the three volumes (0 .. 100) - as the native importer (vita_import.hpp)"""
+    def volume(o):
+        v = unpack(system, "f", o)[0]
+        return int(math.floor(v + 0.5)) if 0 <= v <= 100 else 50
+    language = integer(system, 0x8c)
+    return [language if 0 <= language <= 7 else 1, int(system[0x90] != 0), volume(0x80), volume(0x84), volume(0x88)]
+
+
 def cr2_save(data, system, stamp):
     fs = flags(data, 0x630, 500)
     fs = [f for f in fs if f > 1000] + flags(system, 4, 0x7c)
@@ -246,7 +257,7 @@ def cr2_save(data, system, stamp):
     rows += [line("owned", unpack(data, "I", 0x29c)), line("difficulty", [data[0x34]]),
              line("boxes", box), line("global", unpack(data, "32i", 0x824)), line("map", [map_name]),
              line("place", [x, y, z, 2 * math.atan2(q[1], q[3])]), line("saved", [stamp]),
-             line("playtime", unpack(data, "I", 0x10)), line("options", unpack(system, "5i", 0x80))]
+             line("playtime", unpack(data, "I", 0x10)), line("options", cr2_options(system))]
     return "\n".join(rows) + "\n"
 
 
@@ -303,13 +314,11 @@ def gene_values(g, uid, stocked):
 
 
 def cr3_save(doc):
-    sd, profile = doc["savedata"], doc["profile"]
-    for name, value in (("savedata", sd), ("profile", profile)):
-        if not isinstance(value, dict):
-            raise InvalidSave(f"CR3 {name} is not an object")
-    field = sd["field"]
-    if not isinstance(field, dict):
-        raise InvalidSave("CR3 savedata.field is not an object")
+    # (a section that isn't an object - "savedata": null - is a bad save, not a crash)
+    sd, profile = doc.get("savedata"), doc.get("profile")
+    field = sd.get("field") if isinstance(sd, dict) else None
+    if not all(isinstance(x, dict) for x in (sd, profile, field)):
+        raise InvalidSave("invalid CR3 savedata, profile or field section")
     dungeon, area = field["nDungeonNum"], field["nAreaNum"]
     if not 0 <= dungeon < len(CR3_DUNGEONS) or not 0 <= area < 99:
         raise InvalidSave("invalid CR3 area")
@@ -431,7 +440,12 @@ def convert(source, game):
             outputs[f"save{i}.txt"] = cr3_save(doc)
             # Preserve original-only records (online metadata, achievements, alternate VS
             # loadouts, etc.) separately; the source export is never changed.
-            outputs[f"vita-slot{i}.json"] = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+            sidecar = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+            try:
+                sidecar.encode("utf-8")
+            except UnicodeEncodeError:  # (a lone surrogate from a \ud800 escape: kept, as an escape)
+                sidecar = json.dumps(doc, ensure_ascii=True, indent=2) + "\n"
+            outputs[f"vita-slot{i}.json"] = sidecar
     else:
         if game == "cr2":
             p = root / f"SAVEDATA{slot:04}.bin"
@@ -440,7 +454,7 @@ def convert(source, game):
             if len(system) not in (0x98, 0xb8):
                 raise InvalidSave("invalid CR2 system file size")
             used[str(p)] = digest
-            outputs["system.txt"] = "CR2-U system 1\n" + line("flags", flags(system, 4, 0x7c)) + "\n" + line("options", unpack(system, "5i", 0x80)) + "\n"
+            outputs["system.txt"] = "CR2-U system 1\n" + line("flags", flags(system, 4, 0x7c)) + "\n" + line("options", cr2_options(system)) + "\n"
             make = lambda d, stamp: {"save1.txt": cr2_save(d, system, stamp)}
             size = 0x910
         else:
@@ -458,7 +472,7 @@ def convert(source, game):
                 resume = make(d, int(suspend.stat().st_mtime))
                 used[str(suspend)] = digest
                 outputs["cont.txt" if game == "cr2" else "resume.dat"] = resume["save1.txt" if game == "cr2" else "resume.dat"]
-            except InvalidSave as err:
+            except (InvalidSave, OSError) as err:  # (the optional suspend unreadable too: the manual save still goes in)
                 notes.append(f"Skipped suspend save: {err}. Using the valid manual save for resume.")
     if not any(k.startswith("save") for k in outputs):
         raise InvalidSave("no gameplay slots found")
@@ -466,6 +480,11 @@ def convert(source, game):
                 "sources": used,
                 "outputs": sorted(outputs)}
     outputs["vita-import.json"] = json.dumps(manifest, indent=2) + "\n"
+    for name, text in outputs.items():  # (what a real import would fail to write, a dry run fails on too)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as err:
+            raise InvalidSave(f"{name}: text that can't be written as UTF-8") from err
     return outputs, notes
 
 
