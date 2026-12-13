@@ -64,7 +64,12 @@ std::vector<std::string> unpackSaves(const std::string &path, const std::string 
     std::vector<char> buf(1 << 16);
     archive_entry *e = nullptr;
     int r;
+    // (what isn't a save is still decoded to be skipped in a solid .7z: its size and the entries counted too - an
+    // archive of a save export, not a bomb that holds the import up)
+    uint64_t skipped = 0, entries = 0;
     while ((r = archive_read_next_header(a.get(), &e)) == ARCHIVE_OK || r == ARCHIVE_WARN) {
+        if (++entries > 10000)
+            throw Error("The archive holds too many files for a save export.");
         const char *n = archive_entry_pathname_utf8(e);
         if (!n)
             n = archive_entry_pathname(e);
@@ -74,6 +79,8 @@ std::vector<std::string> unpackSaves(const std::string &path, const std::string 
         // (only a regular file - not a link, hard or symbolic, nor a folder - inside the archive's folder)
         if (!inside(name) || !saveName(base) || archive_entry_filetype(e) != AE_IFREG || archive_entry_hardlink(e) ||
             archive_entry_symlink(e)) {
+            if (archive_entry_size_is_set(e) && (skipped += uint64_t(std::max<la_int64_t>(archive_entry_size(e), 0))) > (uint64_t(1) << 30))
+                throw Error("The archive holds too much besides the saves.");
             archive_read_data_skip(a.get());
             continue;
         }

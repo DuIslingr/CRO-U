@@ -184,6 +184,7 @@ struct Frame {
     VkCommandBuffer cmd2 = VK_NULL_HANDLE; // (the frame after MetalFX's scaler: vk_metalfx.hpp)
     VkFence fence = VK_NULL_HANDLE;
     bool unsignalled = false; // (reset, and its fallback batch refused too: nothing will signal it - not waited on)
+    bool acquireHeld = false; // (and the acquire's semaphore was taken by neither batch: still signalled)
     VkSemaphore acquired = VK_NULL_HANDLE;
     VkBuffer ring = VK_NULL_HANDLE;
     VkDeviceMemory ringMemory = VK_NULL_HANDLE;
@@ -413,7 +414,24 @@ public:
         ++serial_;
         Frame& f = frames_[serial_ % kFrames];
         if (!f.unsignalled) vkWaitForFences(device_, 1, &f.fence, VK_TRUE, UINT64_MAX);
-        f.unsignalled = false;
+        else { // (both batches refused: nothing signals the fence - but a batch of the frame sent before them (MetalFX's)
+            // may still run, so the device is waited on before the slot is used again)
+            vkDeviceWaitIdle(device_);
+            if (f.acquireHeld) { // (the acquire's semaphore still signalled: taken now, before an acquire signals it again)
+                static const VkPipelineStageFlags kAll = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+                VkSubmitInfo take{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                take.waitSemaphoreCount = 1;
+                take.pWaitSemaphores = &f.acquired;
+                take.pWaitDstStageMask = &kAll;
+                if (ok(vkQueueSubmit(queue_, 1, &take, f.fence))) vkWaitForFences(device_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+                else { // (refused once more: a new semaphore in its place - the device idle, nothing waits on the old)
+                    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+                    VkSemaphore fresh = VK_NULL_HANDLE;
+                    if (ok(vkCreateSemaphore(device_, &sci, nullptr, &fresh))) vkDestroySemaphore(device_, f.acquired, nullptr), f.acquired = fresh;
+                }
+            }
+        }
+        f.unsignalled = f.acquireHeld = false;
         vkResetFences(device_, 1, &f.fence);
         applyFiltering();
         runDeletions(serial_ >= kFrames ? serial_ - kFrames : 0);
@@ -797,6 +815,8 @@ public:
                 swapchainDirty_ = true;
             }
             f.unsignalled = !ok(vkQueueSubmit(queue_, 1, &empty, f.fence)); // (refused too: not waited on)
+            f.acquireHeld = f.unsignalled && image != UINT32_MAX;
+            if (active_ == Upscaler::Fsr3) fsr_.submitLost(); // (its set-up recorded in the refused batch never ran)
             image = UINT32_MAX;
         }
         if (image != UINT32_MAX) {

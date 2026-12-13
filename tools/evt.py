@@ -64,7 +64,11 @@ class Evt:
         s2 = self.hdr[2]
         n1 = max(0, s2 - s1) // 4
         t1 = list(struct.unpack_from(f"<{n1}I", data, s1))
-        first_code = min([x for x in self.entries + t1[:1] if x > s1] or [s2])
+        # (as EventFile::returnEntry: at most 9 slots, the table ending where one of them - or a script - starts code)
+        end = s1 + 36
+        for v in t1[:9]:
+            if s1 < v < end: end = v
+        first_code = min([x for x in self.entries if x > s1] + [end, s2])
         self.entries2 = t1[:max(0, first_code - s1) // 4]
 
     def u8(self, p):

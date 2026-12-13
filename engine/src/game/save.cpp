@@ -150,6 +150,7 @@ bool readSave(const std::string& path, SaveData& s, std::string* error) {
                 for (int& sd : m.seeds) // seed points and gene plates (older saves end before them)
                     if (!(l >> sd)) sd = 0;
                     else sd = std::clamp(sd, 0, kMaxSeedPoints);
+                genesMissing[size_t(c)] = {}; // (a later record of the same member stands on its own plates)
                 for (int k = 0; k < 4; ++k) // (missing: the record's start plates, filled in below for its scenario)
                     if (!(l >> m.genes[k])) m.genes[k] = 0, genesMissing[size_t(c)][size_t(k)] = true;
                     else if (m.genes[k] < 0 || m.genes[k] > 9999) m.genes[k] = 0;

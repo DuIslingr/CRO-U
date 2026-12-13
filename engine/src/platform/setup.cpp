@@ -359,6 +359,9 @@ bool zipEntries(std::FILE* f, uint64_t fileSize, std::vector<ZipEntry>& out, std
         const size_t nl = u16(&cd[p + 28]), xl = u16(&cd[p + 30]), cl = u16(&cd[p + 32]);
         if (p + 46 + nl + xl + cl > cd.size()) return fail(error, tr("a broken directory entry")); // (its comment too)
         e.name.assign(reinterpret_cast<const char*>(&cd[p + 46]), nl);
+        // (a NUL in a name: every path made of it ends there for the file calls - "base.apk\0.apk" would be written
+        // straight over the base.apk in place. No real zip has one: the archive refused)
+        if (e.name.find('\0') != std::string::npos) return fail(error, tr("a broken directory entry"));
         for (size_t x = p + 46 + nl; x + 4 <= p + 46 + nl + xl;) { // (zip64's sizes and offset, where the plain ones are full)
             const uint16_t id = u16(&cd[x]), len = u16(&cd[x + 2]);
             if (x + 4 + len > p + 46 + nl + xl) break; // (a field longer than the entry's extra: broken, read no further)
@@ -1106,18 +1109,20 @@ bool realDir(const std::string& p) { // (a folder, not a link to one)
 }
 // The other games' entries a trilogy setup carried into its staged copy (`part`) put back: into `done` - its .old where
 // publishDir couldn't put that back -, made anew where neither is there. False: one couldn't go back (`part` is then
-// kept, not removed: nothing lost) (CR3-U's)
-bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri) {
-    std::vector<std::string> left;
-    for (const std::string& e : otherTrilogyEntries(tri))
-        if (present(part + e)) left.push_back(e);
-    if (left.empty()) return true;
+// kept, not removed: nothing lost) (CR3-U's). `anyPort`: a staged copy a cut-short run left - maybe another port's,
+// whose carried games include this one: every game's entry whose own place is empty goes back (a carried one was moved
+// out of it), one whose place is taken is that run's new copy, dropped with `part`
+bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri, bool anyPort = false) {
     std::string to = done;
     if (!realDir(done)) {
         const std::string old = noSlash(done) + ".old/";
         if (realDir(old)) to = old;
-        else if (present(done) || !SDL_CreateDirectory(done.c_str())) to.clear();
     }
+    std::vector<std::string> left;
+    for (const std::string& e : anyPort ? otherTrilogyEntries("") : otherTrilogyEntries(tri))
+        if (present(part + e) && !(anyPort && realDir(to) && present(to + e))) left.push_back(e);
+    if (left.empty()) return true;
+    if (!realDir(to) && (present(done) || !SDL_CreateDirectory(done.c_str()))) to.clear();
     bool all = !to.empty();
     for (const std::string& e : left)
         all = all && !present(to + e) && SDL_RenamePath((part + e).c_str(), (to + e).c_str());
@@ -1135,7 +1140,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     const std::string v = r + "vita/", part = v + name + ".part/", done = v + name + "/";
     if (!isDir(v) && !SDL_CreateDirectory(v.c_str())) return 0;
     if (isDir(part)) { // (one a run cut short left: the other games' parts carried into it back first)
-        if (in.trilogy && realDir(part) && !putCarriedBack(part, done, tri)) return 0;
+        if (in.trilogy && realDir(part) && !putCarriedBack(part, done, tri, true)) return 0;
         removeTree(part);
     }
     // (the copy there set aside as <name>.old by a run cut short, none in its place: back first, as publishDir would put
@@ -1379,7 +1384,7 @@ std::vector<std::string> androidFiles(const SetupGame& g, const std::vector<std:
 bool vitaUncarry(const SetupGame& g, const std::string& folder) {
     if (!*g.trilogyDir) return true;
     const std::string v = withSlash(folder) + "vita/", part = v + "PCSG00457.part/";
-    return !realDir(part) || putCarriedBack(part, v + "PCSG00457/", g.trilogyDir);
+    return !realDir(part) || putCarriedBack(part, v + "PCSG00457/", g.trilogyDir, true);
 }
 
 bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {

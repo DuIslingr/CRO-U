@@ -76,7 +76,11 @@ struct Packed {
 void pack(const fs::path &p, const std::vector<Packed> &entries, bool sevenZip = false) {
     archive *a = archive_write_new();
     check(a && (sevenZip ? archive_write_set_format_7zip(a) : archive_write_set_format_zip(a)) == ARCHIVE_OK, "archive format");
+#ifdef _WIN32 // (the test has no UTF-8 manifest, as the game has: a temp folder under C:\Users\José by its wide name)
+    check(archive_write_open_filename_w(a, p.wstring().c_str()) == ARCHIVE_OK, "archive open");
+#else
     check(archive_write_open_filename(a, utf8(p).c_str()) == ARCHIVE_OK, "archive open");
+#endif
     for (const auto &en : entries) {
         archive_entry *e = archive_entry_new();
         archive_entry_set_pathname(e, en.name.c_str());

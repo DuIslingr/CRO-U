@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 int main() {
@@ -19,9 +20,11 @@ int main() {
     std::error_code ec;
     const fs::path root = fs::temp_directory_path() / ("cr-vita-shared-" + std::to_string(SDL_GetTicksNS()));
     const std::string game = (root / "game").u8string() + "/", v = game + "vita/", t = v + "PCSG00457/";
-    const auto put = [&](const std::string& path) {
+    const auto put = [&](const std::string& path) { // (by the path as the filesystem takes it: a UTF-8 temp folder on Windows)
         fs::create_directories(fs::u8path(path).parent_path(), ec);
-        if (std::FILE* f = std::fopen(path.c_str(), "wb")) std::fputs("x", f), std::fclose(f);
+        std::ofstream f(fs::u8path(path), std::ios::binary);
+        f << 'x';
+        if (!f) ++problems, std::printf("vita shared FAILED: fixture %s not written\n", path.c_str());
     };
     const auto has = [](const std::string& path) {
         std::error_code e;
@@ -74,6 +77,16 @@ int main() {
     fs::rename(fs::u8path(t), fs::u8path(v + "PCSG00457.old"), ec);
     check(cr::vitaUncarry(g, game) && has(v + "PCSG00457.old/CR1.self"), "carried parts back into the copy set aside");
     check(import(dump) == t + "CRO/" && others() && !has(v + "PCSG00457.old"), "the copy set aside put back, then replaced");
+    // CRO's setup cut short - CR1's parts carried into its staged copy, its new CRO beside them - and CR1-U's recovery
+    // running first: every carried part goes back, not only the games other than CR1 (CR1's own would go with the .part)
+    fs::create_directories(fs::u8path(v + "PCSG00457.part/CRO/resources"), ec);
+    put(v + "PCSG00457.part/CRO/resources/cro.psarc");
+    fs::rename(fs::u8path(t + "CR1"), fs::u8path(v + "PCSG00457.part/CR1"), ec);
+    fs::rename(fs::u8path(t + "CR1.self"), fs::u8path(v + "PCSG00457.part/CR1.self"), ec);
+    cr::SetupGame g1 = g;
+    g1.port = "CR1-U", g1.trilogyDir = "CR1";
+    check(cr::vitaUncarry(g1, game) && others() && has(t + "CRO/resources/cro.psarc"), "another port's recovery puts this one's carried parts back");
+    fs::remove_all(fs::u8path(v + "PCSG00457.part"), ec);
     // whose copy vita/ holds
     const std::string other = (root / "other").u8string() + "/";
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");
