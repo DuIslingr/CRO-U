@@ -101,6 +101,16 @@ int main() {
     put(v + "PCSG00457.part/CR3.self");
     check(cr::vitaUncarry(g1, game) && !has(t + "CR2.self") && !has(t + "CR3.self"), "an unlisted staged copy left out of place");
     fs::remove_all(fs::u8path(v + "PCSG00457.part"), ec), put(t + "CR3.self");
+    // a list an earlier run couldn't remove, and a setup with nothing to carry: that list gone before it runs on
+    {
+        const std::string empty = (root / "solo").u8string() + "/", sv = empty + "vita/";
+        put(sv + "PCSG00457.carried");
+        cr::SetupResult out;
+        std::string why;
+        bool notACopy = false;
+        cr::importCopy(g, dump, empty, out, why, notACopy, {});
+        check(!has(sv + "PCSG00457.carried"), "a stale list cleared by a setup with nothing to carry");
+    }
     // whose copy vita/ holds
     const std::string other = (root / "other").u8string() + "/";
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");

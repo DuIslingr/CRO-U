@@ -1256,12 +1256,15 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     // game folders are one - an AppImage's folder, /Applications. Their games and programs go along into the new copy,
     // and back if it doesn't take the place. A link there is replaced as a link: what it points to is left as it is)
     bool carried = true;
-    if (in.trilogy && realDir(done)) {
+    if (in.trilogy) {
         std::vector<std::string> moving;
-        for (const std::string& e : otherTrilogyEntries(tri))
-            if (present(done + e)) moving.push_back(e);
-        // (listed before the first is moved: a recovery after a cut-short run puts back what is on it, nothing else)
-        if (!moving.empty() && !writeCarried(done, moving)) return removeTree(part), 0;
+        if (realDir(done))
+            for (const std::string& e : otherTrilogyEntries(tri))
+                if (present(done + e)) moving.push_back(e);
+        // (listed before the first is moved: a recovery after a cut-short run puts back what is on it, nothing else.
+        // Nothing to move: no list either - one an earlier run couldn't remove would be read against this run's .part)
+        const std::string list = carriedList(done);
+        if (moving.empty() ? !SDL_RemovePath(list.c_str()) && present(list) : !writeCarried(done, moving)) return removeTree(part), 0;
     }
     if (in.trilogy && realDir(done))
         for (const std::string& e : otherTrilogyEntries(tri))
