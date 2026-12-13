@@ -267,7 +267,8 @@ it once. The title screen's "resume from last saved point" uses what the end of 
 original does.
 
 **Vita saves:** on the title screen open **Options > Game > Import Vita Saves**, choose your decrypted, exported save folder
-and confirm. Existing saves are backed up first, and no Python is needed. Details and the optional command-line converter:
+and confirm. On Android, which can't pick folders, choose a `.zip`, `.7z` or `.rar` of that folder instead. Existing saves
+are backed up first, and no Python is needed. Details and the optional command-line converter:
 [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 
 ## Where things are stored
