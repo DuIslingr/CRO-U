@@ -4,6 +4,7 @@
 #include "platform/setup.hpp"
 #include "platform/dialogs.hpp"
 #include "platform/ui_text.hpp"
+#include "platform/atomic_file.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #ifdef CR_HAVE_VITA_DECRYPT
@@ -1112,21 +1114,43 @@ bool realDir(const std::string& p) { // (a folder, not a link to one)
 // kept, not removed: nothing lost) (CR3-U's). `anyPort`: a staged copy a cut-short run left - maybe another port's,
 // whose carried games include this one: every game's entry whose own place is empty goes back (a carried one was moved
 // out of it), one whose place is taken is that run's new copy, dropped with `part`
+// The carry's list, beside the trilogy's folder (never in the staged copy: a publish would take it along): the
+// entries about to be moved into it, one a line, written before the first - the four ports write and read it alike
+std::string carriedList(const std::string& done) { return noSlash(done) + ".carried"; }
+std::vector<std::string> readCarried(const std::string& done) {
+    std::vector<std::string> out;
+    std::ifstream f(fsPath(carriedList(done)));
+    const std::vector<std::string> all = otherTrilogyEntries("");
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (std::find(all.begin(), all.end(), line) != all.end()) out.push_back(line); // (only a trilogy entry's name)
+    }
+    return out;
+}
+bool writeCarried(const std::string& done, const std::vector<std::string>& entries) {
+    std::string text;
+    for (const std::string& e : entries) text += e + "\n";
+    return crstorage::replaceFile(carriedList(done), text);
+}
+
 bool putCarriedBack(const std::string& part, const std::string& done, const std::string& tri, bool anyPort = false) {
     std::string to = done;
     if (!realDir(done)) {
         const std::string old = noSlash(done) + ".old/";
         if (realDir(old)) to = old;
     }
+    // (a run cut short - this port's or another's: only what its list says it carried, and only where that place is
+    // empty; no list, nothing carried - its staged copy, partial perhaps, is never put in place)
     std::vector<std::string> left;
-    for (const std::string& e : anyPort ? otherTrilogyEntries("") : otherTrilogyEntries(tri))
+    for (const std::string& e : anyPort ? readCarried(done) : otherTrilogyEntries(tri))
         if (present(part + e) && !(anyPort && realDir(to) && present(to + e))) left.push_back(e);
-    if (left.empty()) return true;
+    if (left.empty()) return SDL_RemovePath(carriedList(done).c_str()), true;
     if (!realDir(to) && (present(done) || !SDL_CreateDirectory(done.c_str()))) to.clear();
     bool all = !to.empty();
     for (const std::string& e : left)
         all = all && !present(to + e) && SDL_RenamePath((part + e).c_str(), (to + e).c_str());
     if (!all) SDL_Log("setup: the other games' parts carried into %s couldn't all go back to %s - kept there", part.c_str(), done.c_str());
+    else SDL_RemovePath(carriedList(done).c_str());
     return all;
 }
 
@@ -1232,6 +1256,13 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     // game folders are one - an AppImage's folder, /Applications. Their games and programs go along into the new copy,
     // and back if it doesn't take the place. A link there is replaced as a link: what it points to is left as it is)
     bool carried = true;
+    if (in.trilogy && realDir(done)) {
+        std::vector<std::string> moving;
+        for (const std::string& e : otherTrilogyEntries(tri))
+            if (present(done + e)) moving.push_back(e);
+        // (listed before the first is moved: a recovery after a cut-short run puts back what is on it, nothing else)
+        if (!moving.empty() && !writeCarried(done, moving)) return removeTree(part), 0;
+    }
     if (in.trilogy && realDir(done))
         for (const std::string& e : otherTrilogyEntries(tri))
             if (carried && present(done + e)) {
@@ -1242,6 +1273,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
         if (!in.trilogy || putCarriedBack(part, done, tri)) removeTree(part);
         return 0;
     }
+    if (in.trilogy) SDL_RemovePath(carriedList(done).c_str()); // (in place, the carried with it: the list done with)
     dest = in.trilogy ? done + tri + "/" : done;
     return 1;
 }

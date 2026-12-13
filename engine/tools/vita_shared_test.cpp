@@ -45,6 +45,10 @@ int main() {
         const bool ok = cr::importCopy(g, dump, game, out, why, notACopy, {});
         return ok ? out.vita : std::string();
     };
+    const auto listed = [&](const char* entries) { // (the carry's list, as a setup writes it before its first move)
+        std::ofstream f(fs::u8path(v + "PCSG00457.carried"), std::ios::binary);
+        f << entries;
+    };
     const auto others = [&] {
         return has(t + "CR1/marker.txt") && has(t + "CR1.self") && has(t + "CR1.elf") && has(t + "CR2/marker.txt") && has(t + "CR3.self");
     };
@@ -66,14 +70,16 @@ int main() {
     check(!has(v + "PCSG00457.part") && !has(v + "PCSG00457.old"), "nothing staged left after the refusal");
     // a setup cut short with the others carried into its staged copy: put back (vitaUncarry, as --prepare does)
     fs::create_directories(fs::u8path(v + "PCSG00457.part"), ec);
-    fs::rename(fs::u8path(t + "CR1"), fs::u8path(v + "PCSG00457.part/CR1"), ec);
+    listed("CR1\n"), fs::rename(fs::u8path(t + "CR1"), fs::u8path(v + "PCSG00457.part/CR1"), ec);
     check(cr::vitaUncarry(g, game) && has(t + "CR1/marker.txt"), "carried parts put back");
+    check(!has(v + "PCSG00457.carried"), "the carry's list gone once they are back");
     // ... and by the next setup itself, before it sweeps the .part
-    fs::rename(fs::u8path(t + "CR2"), fs::u8path(v + "PCSG00457.part/CR2"), ec);
+    listed("CR2\n"), fs::rename(fs::u8path(t + "CR2"), fs::u8path(v + "PCSG00457.part/CR2"), ec);
     check(import(dump) == t + "CRO/" && others(), "the next setup puts them back first");
+    check(!has(v + "PCSG00457.carried"), "no list left after a setup");
     // cut short between publishDir's two renames: the copy there aside as PCSG00457.old, the others in the .part
     fs::create_directories(fs::u8path(v + "PCSG00457.part"), ec);
-    fs::rename(fs::u8path(t + "CR1.self"), fs::u8path(v + "PCSG00457.part/CR1.self"), ec);
+    listed("CR1.self\n"), fs::rename(fs::u8path(t + "CR1.self"), fs::u8path(v + "PCSG00457.part/CR1.self"), ec);
     fs::rename(fs::u8path(t), fs::u8path(v + "PCSG00457.old"), ec);
     check(cr::vitaUncarry(g, game) && has(v + "PCSG00457.old/CR1.self"), "carried parts back into the copy set aside");
     check(import(dump) == t + "CRO/" && others() && !has(v + "PCSG00457.old"), "the copy set aside put back, then replaced");
@@ -81,12 +87,20 @@ int main() {
     // running first: every carried part goes back, not only the games other than CR1 (CR1's own would go with the .part)
     fs::create_directories(fs::u8path(v + "PCSG00457.part/CRO/resources"), ec);
     put(v + "PCSG00457.part/CRO/resources/cro.psarc");
+    listed("CR1\nCR1.self\n");
     fs::rename(fs::u8path(t + "CR1"), fs::u8path(v + "PCSG00457.part/CR1"), ec);
     fs::rename(fs::u8path(t + "CR1.self"), fs::u8path(v + "PCSG00457.part/CR1.self"), ec);
     cr::SetupGame g1 = g;
     g1.port = "CR1-U", g1.trilogyDir = "CR1";
     check(cr::vitaUncarry(g1, game) && others() && has(t + "CRO/resources/cro.psarc"), "another port's recovery puts this one's carried parts back");
     fs::remove_all(fs::u8path(v + "PCSG00457.part"), ec);
+    // cut short before any carry (mid-copy): no list - its staged copy, partial perhaps, is never put in place, even
+    // where that game has none (CR2 here, as CR2-U's first setup would leave it)
+    put(v + "PCSG00457.part/CR2.self"); // (CR2's own program, staged - none in place yet)
+    fs::remove(fs::u8path(t + "CR3.self"), ec);
+    put(v + "PCSG00457.part/CR3.self");
+    check(cr::vitaUncarry(g1, game) && !has(t + "CR2.self") && !has(t + "CR3.self"), "an unlisted staged copy left out of place");
+    fs::remove_all(fs::u8path(v + "PCSG00457.part"), ec), put(t + "CR3.self");
     // whose copy vita/ holds
     const std::string other = (root / "other").u8string() + "/";
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");
