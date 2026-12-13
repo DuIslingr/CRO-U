@@ -4517,6 +4517,42 @@ int runSelfTest(App& app) {
                 app.titleStage = 0, app.titleOpen = false;
             }
             app.renderer.setVitaScreen(vitaTitle);
+            { // A data.dat that can't be read (damaged, a newer version's) beside the older slots: the title shows
+              // the slots' fold, but its marks don't write that over it, and a save keeps it beside first
+                static const char kBad[] = "not a save of this version";
+                SDL_SaveFile(dataPath(app).c_str(), kBad, sizeof kBad);
+                auto same = [&] {
+                    size_t n = 0;
+                    void* got = SDL_LoadFile(dataPath(app).c_str(), &n);
+                    const bool eq = got && n == sizeof kBad && std::memcmp(got, kBad, n) == 0;
+                    SDL_free(got);
+                    return eq;
+                };
+                cr::SaveData shown;
+                mbad += !readData(app, shown) || !same();
+                app.verUpShown = false, app.titleStage = 0, app.titleOpen = true;
+                titleTap(app);
+                app.titleStage = 0, app.titleOpen = false;
+                mbad += !same(); // (the title's marks: not written over it)
+                app.game = shown.game;
+                mbad += !saveGame(app); // (the player's own save: goes in, the unreadable one kept)
+                int kept = 0, count = 0;
+                char** names = SDL_GlobDirectory(savePath(app, "").c_str(), "data-unreadable-*.dat", 0, &count);
+                for (int k = 0; names && k < count; ++k) {
+                    const std::string f = savePath(app, names[k]);
+                    size_t n = 0;
+                    void* got = SDL_LoadFile(f.c_str(), &n);
+                    kept += got && n == sizeof kBad && std::memcmp(got, kBad, n) == 0;
+                    SDL_free(got);
+                    SDL_RemovePath(f.c_str());
+                }
+                SDL_free(names);
+                cr::SaveData now;
+                mbad += kept != 1 || !cr::readSave(dataPath(app), now);
+                std::printf("unreadable data.dat: the title left it, a save kept it beside (%d): %s\n", kept,
+                            kept == 1 && cr::readSave(dataPath(app), now) ? "yes" : "NO");
+                app.game = cr::GameState();
+            }
             std::printf("shared save: save1 + save2 fold into data.dat, scenario 0 loads its own place, the title's boards (none on the Vita): %d problems\n", mbad);
 
             problems += mbad;
