@@ -84,6 +84,14 @@ msgid "Graphics"
 msgstr ""
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr ""
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr ""
 
@@ -507,6 +515,14 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
 msgstr ""
 
 #: src/gfx/render_device.hpp

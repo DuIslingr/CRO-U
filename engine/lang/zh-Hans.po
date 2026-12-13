@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "图形"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "已导入，但无法替换{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "请检查存档文件夹，然后再次导入。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "文本语言"
 
@@ -510,6 +518,14 @@ msgstr "已修复"
 #: src/app/scene_fx.cpp
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr "原始方式绘制八次偏移副本；修复方式只绘制一次抗锯齿描边。"
+
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "重置未完成：无法删除{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "请检查存档文件夹，然后再次重置。"
 
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"

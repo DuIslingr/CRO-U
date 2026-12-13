@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "Графика"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "Импорт выполнен, но не удалось заменить {0}."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "Проверьте папку сохранений и выполните импорт снова."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Язык игровых текстов"
 
@@ -532,6 +540,14 @@ msgstr "Исправленная"
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr ""
 "Оригинал рисует обводку восемью смещёнными проходами; исправление использует один сглаженный проход."
+
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "Сброс не завершён: не удалось удалить {0}."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "Проверьте папку сохранений и выполните сброс снова."
 
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"

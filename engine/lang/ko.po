@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "그래픽"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "가져왔지만 {0}을(를) 교체하지 못했습니다."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "세이브 폴더를 확인한 뒤 다시 가져오세요."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "텍스트 언어"
 
@@ -512,6 +520,14 @@ msgstr "수정됨"
 #: src/app/scene_fx.cpp
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr "기존 방식은 8번 오프셋 렌더링하고 수정 방식은 안티앨리어싱된 윤곽선을 한 번 그립니다."
+
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "초기화 미완료: {0}을(를) 삭제하지 못했습니다."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "세이브 폴더를 확인한 뒤 다시 초기화하세요."
 
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"

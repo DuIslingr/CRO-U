@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "Graphismes"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "Importé, mais {0} n'a pas pu être remplacé."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "Vérifiez le dossier des sauvegardes, puis importez à nouveau."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Langue du texte"
 
@@ -530,6 +538,14 @@ msgstr "Corrigé"
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr ""
 "Original : huit dessins décalés ; corrigé : un seul passage anticrénelé."
+
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "Réinitialisation incomplète : {0} n'a pas pu être supprimé."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "Vérifiez le dossier des sauvegardes, puis réinitialisez à nouveau."
 
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"
