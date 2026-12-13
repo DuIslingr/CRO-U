@@ -91,31 +91,37 @@ bool ObbArchive::readTable(const std::vector<uint8_t>& d, uint64_t total, std::v
     struct Payload { uint32_t count; size_t at; };
     std::vector<Payload> payloads;           // fill-array-data, 4-byte elements
     std::vector<std::vector<uint32_t>> strs; // each method's const-strings in order
+    // (every count below comes from the file: the loops stop at its end - reads past it return 0, so
+    // a count of 4 billion would otherwise spin through them one by one)
     const uint32_t classes = u32(d, 0x60), defs = u32(d, 0x64);
-    for (uint32_t c = 0; c < classes; ++c) {
+    for (uint32_t c = 0; c < classes && defs + 32 * size_t(c) + 32 <= d.size(); ++c) {
         size_t at = u32(d, defs + 32 * size_t(c) + 24); // class_data_off
         if (!at) continue;
-        const uint32_t sf = uleb(d, at), inf = uleb(d, at), dm = uleb(d, at), vm = uleb(d, at);
-        for (uint32_t k = 0; k < 2 * (sf + inf); ++k) uleb(d, at);
-        for (uint32_t m = 0; m < dm + vm; ++m) {
+        const uint64_t sf = uleb(d, at), inf = uleb(d, at), dm = uleb(d, at), vm = uleb(d, at);
+        for (uint64_t k = 0; k < 2 * (sf + inf) && at < d.size(); ++k) uleb(d, at);
+        for (uint64_t m = 0; m < dm + vm && at < d.size(); ++m) {
             uleb(d, at), uleb(d, at);
             const uint32_t code = uleb(d, at);
             if (!code) continue;
-            const uint32_t units = u32(d, code + 12);
-            const size_t insns = code + 16;
+            const size_t insns = size_t(code) + 16;
+            if (insns > d.size()) continue;
+            const uint32_t units = uint32_t(std::min<uint64_t>(u32(d, size_t(code) + 12), (d.size() - insns) / 2));
             std::vector<uint32_t> s;
             for (uint32_t pc = 0; pc < units;) {
                 const uint16_t w = u16(d, insns + 2 * size_t(pc));
                 const uint8_t op = uint8_t(w);
                 if (op == 0 && (w >> 8) >= 1 && (w >> 8) <= 3) { // a payload
                     const uint16_t n16 = u16(d, insns + 2 * size_t(pc) + 2);
-                    if ((w >> 8) == 1) pc += 4 + 2 * n16;
-                    else if ((w >> 8) == 2) pc += 2 + 4 * n16;
+                    uint64_t skip;
+                    if ((w >> 8) == 1) skip = 4 + 2 * uint64_t(n16);
+                    else if ((w >> 8) == 2) skip = 2 + 4 * uint64_t(n16);
                     else {
                         const uint32_t n = u32(d, insns + 2 * size_t(pc) + 4);
                         if (n16 == 4) payloads.push_back({n, insns + 2 * size_t(pc) + 8});
-                        pc += 4 + uint32_t((uint64_t(n) * n16 + 1) / 2);
+                        skip = 4 + (uint64_t(n) * n16 + 1) / 2; // (in 64 bits: truncated, it could wrap to 0 and stall pc)
                     }
+                    if (skip > units - pc) break; // (a payload past the method: malformed, the rest unread)
+                    pc += uint32_t(skip);
                     continue;
                 }
                 if (op == 0x1a) s.push_back(u16(d, insns + 2 * size_t(pc) + 2));
@@ -178,6 +184,9 @@ bool ObbArchive::readDexFromApk(const std::string& apk, std::vector<uint8_t>& de
         if (method == 0) { dex.assign(z.begin() + std::ptrdiff_t(data), z.begin() + std::ptrdiff_t(data + csize)); return true; }
 #ifdef CR_HAVE_ZLIB
         if (method != 8) return fail("classes.dex: unknown compression");
+        // (usize is the directory's word: a small APK can claim 4 GB. A classes.dex - 64K methods at most - is
+        // tens of MB)
+        if (usize > (128u << 20)) return fail("classes.dex: implausibly large");
         dex.resize(usize);
         z_stream s{};
         if (inflateInit2(&s, -MAX_WBITS) != Z_OK) return fail("inflate");

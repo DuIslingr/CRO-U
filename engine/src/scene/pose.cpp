@@ -314,7 +314,10 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
             deformed[p * 3] = v.x; deformed[p * 3 + 1] = v.y; deformed[p * 3 + 2] = v.z;
         }
     }
-    for (size_t v = 0; v < nRender; ++v) std::memcpy(&out[v * 3], &deformed[mesh.posOf[v] * 3], 3 * sizeof(float));
+    for (size_t v = 0; v < nRender; ++v) { // (an index past the positions - a malformed package - placed at the origin)
+        if (mesh.posOf[v] < nPos) std::memcpy(&out[v * 3], &deformed[mesh.posOf[v] * 3], 3 * sizeof(float));
+        else out[v * 3] = out[v * 3 + 1] = out[v * 3 + 2] = 0.0f;
+    }
 }
 
 } // namespace cr

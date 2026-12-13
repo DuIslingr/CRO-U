@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -117,7 +118,41 @@ bool Font::cyrillicFromFallback() const {
     return cyrillicOwn_ == 0 && cyrillicFallback(boldFace(face_->info)) != nullptr;
 }
 
+int Font::nextGeneration() {
+    static std::atomic<int> counter{0};
+    return ++counter;
+}
+
+namespace {
+uint32_t be32(const std::vector<unsigned char>& d, size_t at) {
+    return uint32_t(d[at]) << 24 | uint32_t(d[at + 1]) << 16 | uint32_t(d[at + 2]) << 8 | d[at + 3];
+}
+// Whether face `index`'s table directory and tables lie inside the file: stb_truetype reads them
+// without bounds, so a truncated .ttc / .ttf would be read past (the tables' own inner offsets
+// remain stb_truetype's to trust)
+bool faceFits(const std::vector<unsigned char>& d, int index) {
+    if (index < 0 || d.size() < 12) return false;
+    size_t offset = 0;
+    if (std::memcmp(d.data(), "ttcf", 4) == 0) {
+        if (uint64_t(be32(d, 8)) <= uint64_t(index) || 12 + 4 * (size_t(index) + 1) > d.size()) return false;
+        offset = be32(d, 12 + 4 * size_t(index));
+    } else if (index != 0) {
+        return false;
+    }
+    if (offset > d.size() || d.size() - offset < 12) return false;
+    const size_t tables = size_t(d[offset + 4]) << 8 | d[offset + 5];
+    if ((d.size() - offset - 12) / 16 < tables) return false;
+    for (size_t t = 0; t < tables; ++t) {
+        const size_t rec = offset + 12 + 16 * t;
+        const uint64_t at = be32(d, rec + 8), len = be32(d, rec + 12);
+        if (at > d.size() || len > d.size() - at) return false;
+    }
+    return true;
+}
+} // namespace
+
 bool Font::openFace(int index) {
+    if (!faceFits(data_, index)) return false;
     const int offset = stbtt_GetFontOffsetForIndex(data_.data(), index);
     if (offset < 0) return false;
     auto f = std::make_unique<Face>();
@@ -125,7 +160,7 @@ bool Font::openFace(int index) {
     face_ = std::move(f);
     faceIndex_ = index;
     cyrillicOwn_ = -1;
-    ++generation_;
+    generation_ = nextGeneration(); // (unique across faces: a painter switching fonts can't take one's texture for another's)
     return true;
 }
 
@@ -134,6 +169,8 @@ bool Font::load(const std::string& path) {
     faceIndex_ = -1;
     if (!readFile(path, data_) || data_.size() < 12 || !openFace(0)) {
         data_.clear();
+        path_.clear();
+        generation_ = nextGeneration(); // (the face is gone: no text drawn with it stays cached as current)
         return false;
     }
     path_ = path;
@@ -148,7 +185,7 @@ bool Font::selectRegion(const char* region) {
     const size_t rl = std::strlen(region);
     for (int i = 0; i < n; ++i) {
         stbtt_fontinfo info;
-        if (!stbtt_InitFont(&info, data_.data(), stbtt_GetFontOffsetForIndex(data_.data(), i))) continue;
+        if (!faceFits(data_, i) || !stbtt_InitFont(&info, data_.data(), stbtt_GetFontOffsetForIndex(data_.data(), i))) continue;
         int len = 0; // full name (id 4), Windows platform, US English: UTF-16BE
         const char* name = stbtt_GetFontNameString(&info, &len, STBTT_PLATFORM_ID_MICROSOFT, STBTT_MS_EID_UNICODE_BMP,
                                                    STBTT_MS_LANG_ENGLISH, 4);
@@ -171,7 +208,7 @@ bool Font::selectPostScript(const char* name) {
     const int n = std::max(1, stbtt_GetNumberOfFonts(d));
     for (int i = 0; i < n; ++i) {
         stbtt_fontinfo info;
-        if (!stbtt_InitFont(&info, d, stbtt_GetFontOffsetForIndex(d, i))) continue;
+        if (!faceFits(data_, i) || !stbtt_InitFont(&info, d, stbtt_GetFontOffsetForIndex(d, i))) continue;
         std::string ps;
         int len = 0; // PostScript name (id 6): the Windows table's UTF-16BE, else the Mac table's Roman
         if (const char* u = stbtt_GetFontNameString(&info, &len, STBTT_PLATFORM_ID_MICROSOFT, STBTT_MS_EID_UNICODE_BMP, STBTT_MS_LANG_ENGLISH, 6))
@@ -187,7 +224,10 @@ bool Font::covers(const std::string& utf8) const {
     if (!loaded()) return false;
     for (size_t i = 0; i < utf8.size();) {
         const uint32_t c = nextUtf8(utf8, i);
-        if (isCyrillic(c) && cyrillicFromFallback()) continue;
+        if (isCyrillic(c) && cyrillicFromFallback()) { // (as rasterise: the fallback's glyph, else the face's own)
+            const stbtt_fontinfo* cyr = cyrillicFallback(boldFace(face_->info));
+            if (cyr && stbtt_FindGlyphIndex(cyr, int(c))) continue;
+        }
         if (c > 0x20 && c != 0x3000 && !glyphIndex(face_->info, c)) return false;
     }
     return true;
@@ -384,12 +424,21 @@ std::vector<std::string> androidFonts(const std::string& root) {
             if (const std::string p = root + d + name; SDL_GetPathInfo(p.c_str(), nullptr)) return p;
         return {};
     };
+    // (XML's attribute syntax: either quote, white space around the '=')
     auto attr = [](const std::string& tag, const char* key) -> std::string {
-        const std::string k = std::string(" ") + key + "=\"";
-        const size_t at = tag.find(k);
-        if (at == std::string::npos) return {};
-        const size_t b = at + k.size(), e = tag.find('"', b);
-        return e == std::string::npos ? std::string() : tag.substr(b, e - b);
+        const std::string k = key;
+        for (size_t at = tag.find(k); at != std::string::npos; at = tag.find(k, at + 1)) {
+            if (at == 0 || !std::isspace(static_cast<unsigned char>(tag[at - 1]))) continue;
+            size_t p = at + k.size();
+            while (p < tag.size() && std::isspace(static_cast<unsigned char>(tag[p]))) ++p;
+            if (p >= tag.size() || tag[p] != '=') continue;
+            ++p;
+            while (p < tag.size() && std::isspace(static_cast<unsigned char>(tag[p]))) ++p;
+            if (p >= tag.size() || (tag[p] != '"' && tag[p] != '\'')) continue;
+            const size_t e = tag.find(tag[p], p + 1);
+            return e == std::string::npos ? std::string() : tag.substr(p + 1, e - p - 1);
+        }
+        return {};
     };
     // (a family's rank: 0 Japanese, 1 Simplified Chinese, 2 Traditional, 3 Korean, 4 the default family, -1 none)
     auto rank = [](const std::string& lang, const std::string& name) {

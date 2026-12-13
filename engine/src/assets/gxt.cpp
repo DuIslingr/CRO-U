@@ -36,6 +36,10 @@ bool decodeGxt(const std::vector<uint8_t>& f, Image& out, std::string* error) {
     out.height = h;
     out.alphaOnly = false;
     out.storage = Image::Lossless;
+    // (no alpha of their own, as their iOS twins RGB888 / PAL8_RGB8: a mesh's replace keeps the
+    // fragment's alpha, so faded meshes fade on the Vita data too; no MCT pixel format)
+    out.noAlpha = format == 0x98001000 || format == 0x95005000;
+    out.format = 0;
     out.rgba.assign(size_t(w) * h * 4, 255);
     const uint8_t* src = &f[g + data];
     for (int y = 0; y < h; ++y)

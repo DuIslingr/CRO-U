@@ -144,7 +144,8 @@ struct Copier {
             std::string to;
             bool ok = true;
         } ctx{this, withSlash(to)};
-        SDL_EnumerateDirectory(
+        // (its result as well: a folder that can't be read calls back nothing, and isn't a copy made)
+        const bool listed = SDL_EnumerateDirectory(
             from.c_str(),
             [](void* user, const char* parent, const char* name) -> SDL_EnumerationResult {
                 Ctx& x = *static_cast<Ctx*>(user);
@@ -153,7 +154,7 @@ struct Copier {
                 return x.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
             },
             &ctx);
-        return ctx.ok;
+        return listed && ctx.ok;
     }
 };
 
@@ -297,6 +298,7 @@ uint64_t u64(const uint8_t* p) { return uint64_t(u32(p)) | uint64_t(u32(p + 4)) 
 struct ZipEntry {
     std::string name;
     uint16_t method = 0;
+    uint32_t crc = 0; // (the central directory's: an unpacked entry checked against it)
     uint64_t packed = 0, size = 0, local = 0;
 };
 
@@ -331,9 +333,10 @@ bool zipEntries(std::FILE* f, uint64_t fileSize, std::vector<ZipEntry>& out, std
         if (u32(&cd[p]) != 0x02014b50) return fail(error, tr("a broken directory entry"));
         ZipEntry e;
         e.method = u16(&cd[p + 10]);
+        e.crc = u32(&cd[p + 16]);
         e.packed = u32(&cd[p + 20]), e.size = u32(&cd[p + 24]), e.local = u32(&cd[p + 42]);
         const size_t nl = u16(&cd[p + 28]), xl = u16(&cd[p + 30]), cl = u16(&cd[p + 32]);
-        if (p + 46 + nl + xl > cd.size()) break;
+        if (p + 46 + nl + xl + cl > cd.size()) return fail(error, tr("a broken directory entry")); // (its comment too)
         e.name.assign(reinterpret_cast<const char*>(&cd[p + 46]), nl);
         for (size_t x = p + 46 + nl; x + 4 <= p + 46 + nl + xl;) { // (zip64's sizes and offset, where the plain ones are full)
             const uint16_t id = u16(&cd[x]), len = u16(&cd[x + 2]);
@@ -349,6 +352,8 @@ bool zipEntries(std::FILE* f, uint64_t fileSize, std::vector<ZipEntry>& out, std
         out.push_back(std::move(e));
         p += 46 + nl + xl + cl;
     }
+    // (every entry the end record counts, or none: a directory cut short isn't a partial one taken as whole)
+    if (out.size() != count) return fail(error, tr("a broken directory entry"));
     return true;
 }
 
@@ -362,10 +367,19 @@ bool unpackEntry(std::FILE* f, const ZipEntry& e, const std::string& path, std::
     if (!o) return fail(error, trf("{0}: can't be written", {path}), Failed::CantBeWritten);
     std::vector<uint8_t> in(1 << 16), buf(1 << 16);
     bool ok = seek(f, data);
+    // (what comes out held to the directory's size and CRC: a damaged or crafted entry isn't published whole)
+    uint64_t out = 0;
+#if defined(CR_HAVE_ZLIB)
+    uLong crc = crc32(0, nullptr, 0);
+    auto sum = [&](const uint8_t* b, size_t n) { crc = crc32(crc, b, uInt(n)); };
+#else
+    auto sum = [](const uint8_t*, size_t) {};
+#endif
     if (e.method == 0) {
         for (uint64_t left = e.size; ok && left > 0;) {
             const size_t n = size_t(std::min<uint64_t>(left, in.size()));
             ok = std::fread(in.data(), 1, n, f) == n && std::fwrite(in.data(), 1, n, o) == n;
+            if (ok) sum(in.data(), n), out += n;
             left -= n;
             if (wrote) wrote(e.size - left);
         }
@@ -385,7 +399,9 @@ bool unpackEntry(std::FILE* f, const ZipEntry& e, const std::string& path, std::
             r = inflate(&s, Z_NO_FLUSH);
             if (r != Z_OK && r != Z_STREAM_END) ok = false;
             const size_t got = buf.size() - s.avail_out;
+            if (got > e.size - out) ok = false; // (more than the entry declares: stopped, not written on)
             ok = ok && std::fwrite(buf.data(), 1, got, o) == got;
+            if (ok) sum(buf.data(), got), out += got;
             if (wrote) wrote(s.total_out);
         }
         inflateEnd(&s);
@@ -396,7 +412,14 @@ bool unpackEntry(std::FILE* f, const ZipEntry& e, const std::string& path, std::
     } else {
         ok = false;
     }
-    std::fclose(o);
+    ok = ok && out == e.size;
+#if defined(CR_HAVE_ZLIB)
+    ok = ok && uint32_t(crc) == e.crc;
+#endif
+    // (a close that fails - the last buffered bytes not written, a full disk - is a failed write: the caller's
+    // rename into place never sees a short file)
+    const bool closed = std::fclose(o) == 0;
+    if (ok && !closed) return fail(error, trf("{0}: can't be written", {path}), Failed::CantBeWritten);
     return ok || fail(error, trf("{0}: can't be unpacked", {e.name}), Failed::CantBe);
 }
 
@@ -406,7 +429,7 @@ struct Progress {
     SDL_Renderer* r = nullptr;
     std::string label;
     Uint64 last = 0;
-    Progress(const char* title, const std::string& what) : label(what) {
+    Progress(const char* title, const std::string& what) : label(what), base(title) {
         if (script().on) { // (a test's: no window)
             SDL_Log("setup: %s", what.c_str());
             if (script().progress) script().progress(label, 0);
@@ -414,6 +437,7 @@ struct Progress {
         }
         if (SDL_CreateWindowAndRenderer(title, 520, 120, 0, &win, &r)) show(0, true);
     }
+    std::string base, titled; // (the window's own title; the label it carries)
     ~Progress() {
         if (r) SDL_DestroyRenderer(r);
         if (win) SDL_DestroyWindow(win);
@@ -437,7 +461,12 @@ struct Progress {
         SDL_SetRenderDrawColor(r, 18, 22, 30, 255);
         SDL_RenderClear(r);
         SDL_SetRenderDrawColor(r, 220, 230, 240, 255);
-        SDL_RenderDebugText(r, x + 20, y + 24, label.c_str());
+        // (SDL's debug text draws ASCII alone - a translated label would come out as '?'s: such a label goes in
+        // the window's title, which the system draws, the bar below as ever)
+        if (std::none_of(label.begin(), label.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
+            SDL_RenderDebugText(r, x + 20, y + 24, label.c_str());
+        else if (label != titled)
+            titled = label, SDL_SetWindowTitle(win, (base + " - " + label).c_str());
         const SDL_FRect track{x + 20, y + 60, 480, 22}, bar{x + 20, y + 60, float(480 * std::clamp(f, 0.0, 1.0)), 22};
         SDL_SetRenderDrawColor(r, 50, 60, 72, 255);
         SDL_RenderFillRect(r, &track);
@@ -552,7 +581,7 @@ std::vector<std::string> localize(const SetupGame& g, const std::vector<std::str
 } // namespace
 
 bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& app, std::string* error,
-               const std::function<void(double)>& progress) {
+               const std::function<void(double)>& progress, const std::function<bool(const std::string&)>& accept) {
     std::FILE* f = std::fopen(ipa.c_str(), "rb");
     if (!f) return fail(error, tr("can't be opened"), Failed::CantBe);
     SDL_PathInfo info{};
@@ -568,6 +597,10 @@ bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& a
                 break;
             }
     if (appName.empty()) return std::fclose(f), fail(error, tr("no Payload/<name>.app in it - not an iOS app"));
+    // (one plain folder name before any path is made of it: on Windows a '\\' or a drive's ':' in the archive's
+    // name would reach outside ios/ - for the folders made, written and removed below)
+    if (appName.find_first_of(std::string("\\:\0", 3)) != std::string::npos || appName[0] == '.')
+        return std::fclose(f), fail(error, tr("no Payload/<name>.app in it - not an iOS app"));
     const std::string prefix = "Payload/" + appName + "/";
     const std::string part = withSlash(folder) + appName + ".part/", done = withSlash(folder) + appName + "/";
     if (isDir(part)) removeTree(part);
@@ -592,13 +625,15 @@ bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& a
     }
     std::fclose(f);
     if (!ok) return removeTree(part), false;
+    // (judged before anything is replaced: a rejected .ipa leaves the working app in place)
+    if (accept && !accept(part)) return removeTree(part), fail(error, tr("not an iOS app"), Failed::NotInIt);
     if (isDir(done)) removeTree(done); // (an earlier unpacking of the same: replaced)
     if (!SDL_RenamePath(part.c_str(), done.c_str())) return removeTree(part), fail(error, trf("{0}: can't be made", {done}), Failed::CantBe);
     app = done;
     return true;
 }
 
-std::string findVitaGame(const std::string& picked, const SetupGame& g) {
+std::string findVitaGame(const std::string& picked, const SetupGame& g, int depth) {
     const std::string p = withSlash(picked);
     std::vector<std::string> tries; // (the game's own folders first, the folder chosen last - a reader that looks deep would take any game under it)
     const std::string id = g.vitaId, tri = g.trilogyDir;
@@ -620,7 +655,8 @@ std::string findVitaGame(const std::string& picked, const SetupGame& g) {
             std::string pref = all.substr(at + 10, all.find('\n', at) - at - 10);
             pref.erase(0, pref.find_first_not_of(" \t'\""));
             while (!pref.empty() && (pref.back() == '\r' || pref.back() == ' ' || pref.back() == '\'' || pref.back() == '"')) pref.pop_back();
-            if (!pref.empty() && withSlash(pref) != p) return findVitaGame(pref, g);
+            // (a few redirects at most, as findVitaInstall: two config.yml naming each other end here)
+            if (!pref.empty() && withSlash(pref) != p && depth < 2) return findVitaGame(pref, g, depth + 1);
         }
     }
     return {};
@@ -784,7 +820,7 @@ bool mergeInto(const std::string& from, const std::string& to) {
         std::string to;
         bool ok = true;
     } ctx{withSlash(to)};
-    SDL_EnumerateDirectory(
+    const bool listed = SDL_EnumerateDirectory( // (false too when the folder can't be read)
         from.c_str(),
         [](void* user, const char* parent, const char* name) -> SDL_EnumerationResult {
             Ctx& c = *static_cast<Ctx*>(user);
@@ -800,7 +836,7 @@ bool mergeInto(const std::string& from, const std::string& to) {
             return c.ok ? SDL_ENUM_CONTINUE : SDL_ENUM_FAILURE;
         },
         &ctx);
-    return ctx.ok;
+    return listed && ctx.ok;
 }
 
 // ---- a Vita program (a SELF) decrypted to its ELF, as Vita3K does when it loads one (its
@@ -849,6 +885,9 @@ bool decryptSelf(const std::vector<uint8_t>& f, const uint8_t* klic, std::vector
     const uint64_t sysVersion = le64At(f, appInfo + 16);
     if (headerLength > f.size() || metadataAt + 48 + 64 > headerLength || elfAt + 52 > f.size()) return fail(error, tr("a broken SELF"));
     const int phnum = f[size_t(elfAt) + 44] | f[size_t(elfAt) + 45] << 8;
+    // (the program-header and segment tables inside the file before anything is read or copied from them)
+    if (phdrAt > f.size() || uint64_t(phnum) * 32 > f.size() - phdrAt || segAt > f.size() || uint64_t(phnum) * 32 > f.size() - segAt)
+        return fail(error, tr("a broken SELF"));
     struct Segment {
         uint64_t offset, size;
         bool compressed, encrypted;
@@ -860,7 +899,10 @@ bool decryptSelf(const std::vector<uint8_t>& f, const uint8_t* klic, std::vector
         const uint64_t s = segAt + uint64_t(i) * 32, p = phdrAt + uint64_t(i) * 32;
         segs.push_back({le64At(f, s), le64At(f, s + 8), le32At(f, s + 16) == 2, le32At(f, s + 24) == 1, le32At(f, p + 4), le32At(f, p + 16)});
         any = any || segs.back().encrypted;
-        if (segs.back().offset + segs.back().size > f.size()) return fail(error, tr("a broken SELF (a segment past its end)"));
+        // (no wrap in the sum; an ELF image held to 256 MiB - an eboot is tens of MB - not 4 GB asked for by a header)
+        const Segment& g = segs.back();
+        if (g.size > f.size() || g.offset > f.size() - g.size || g.fileOffset > (256u << 20) || g.fileSize > (256u << 20))
+            return fail(error, tr("a broken SELF (a segment past its end)"));
     }
     struct Keyed {
         int idx;
@@ -1060,7 +1102,7 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
             bool ok = true;
         } ctx{&copy, part, in.trilogy ? tri : std::string()};
         if (good)
-            SDL_EnumerateDirectory(
+            good = SDL_EnumerateDirectory( // (false too when the folder can't be read)
                 in.root.c_str(),
                 [](void* user, const char* parent, const char* n) -> SDL_EnumerationResult {
                     Ctx& x = *static_cast<Ctx*>(user);
@@ -1201,9 +1243,11 @@ std::vector<std::string> androidFiles(const SetupGame& g, const std::vector<std:
     };
     bool obb = false, apk = false;
     for (const std::string& f : picked) {
-        if (endsWith(f, ".apks") || endsWith(f, ".xapk")) add(f), obb = apk = true;
-        else if (endsWith(f, ".obb")) add(f), obb = true;
-        else if (endsWith(f, ".apk")) add(f), apk = true;
+        const std::string low = lowered(f); // (as androidBundle reads names: a .ZIP / .XAPK too)
+        if (endsWith(low, ".apks") || endsWith(low, ".xapk")) add(f), obb = apk = true;
+        else if (endsWith(low, ".zip")) add(f), obb = true; // (a .zip holding the OBB - unbundleAndroid's third kind)
+        else if (endsWith(low, ".obb")) add(f), obb = true;
+        else if (endsWith(low, ".apk")) add(f), apk = true;
     }
     std::vector<std::string> dirs;
     for (const std::string& f : picked)
@@ -1283,7 +1327,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                 Progress bar(g.title, trf("Unpacking {0} ...", {baseName(f)}));
                 ok = inGameFolder(roots, [&](const std::string& r) {
                     SDL_CreateDirectory((r + "ios").c_str());
-                    if (unpackIpa(f, r + "ios/", app, &why, [&](double v) { bar.show(v); })) return 1;
+                    if (unpackIpa(f, r + "ios/", app, &why, [&](double v) { bar.show(v); }, g.iosOk)) return 1;
                     return isDir(r + "ios") && lastFailed() != Failed::CantBe && lastFailed() != Failed::CantBeWritten ? -1 : 0; // (a broken .ipa: the same anywhere)
                 });
             } else {
@@ -1307,6 +1351,10 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                     return 1;
                 });
                 why = tr("can't be written");
+            }
+            if (!ok && lastFailed() == Failed::NotInIt) { // (unpacked, then refused: the earlier app kept)
+                tell(g, trf("{0} isn't {1}'s iOS release.", {baseName(f), g.title}));
+                continue;
             }
             if (!ok) {
                 tell(g, trf("{0}: {1}", {baseName(f), why}));
@@ -1338,7 +1386,14 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                 const std::string a = r + "android/";
                 if (!isDir(a) && !SDL_CreateDirectory(a.c_str())) return 0;
                 copy.done = 0;
-                std::vector<std::string> made;
+                std::vector<std::string> made, spent; // (spent: staged bundles unpacked - gone once this root took the release)
+                std::vector<std::pair<std::string, std::string>> moved; // (a staged pick moved in, and where it was)
+                // (a failed attempt gives the staged picks back - moved home, not deleted - for the next root to try)
+                auto undo = [&] {
+                    for (const auto& [to, from] : moved) SDL_RenamePath(to.c_str(), from.c_str());
+                    for (const std::string& m : made)
+                        if (std::none_of(moved.begin(), moved.end(), [&](const auto& x) { return x.first == m; })) SDL_RemovePath(m.c_str());
+                };
                 for (const std::string& f : files) {
                     if (androidBundle(f)) { // (an .xapk / .apks: its OBB and APKs unpacked into android/, not the bundle copied - read as they are)
                         const uint64_t at = copy.done, size = fileBytes(f);
@@ -1351,22 +1406,24 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                         made.insert(made.end(), parts.begin(), parts.end());
                         if (!got) {
                             SDL_Log("setup: %s: %s", f.c_str(), why.c_str());
-                            for (const std::string& m : made) SDL_RemovePath(m.c_str());
+                            undo();
                             if (lastFailed() != Failed::NotInIt) return 0;
                             notGame = true;
                             return -1;
                         }
                         copy.done = at + size;
-                        if (staged(f)) SDL_RemovePath(f.c_str()); // (a pick copied in: unpacked, gone)
+                        if (staged(f)) spent.push_back(f); // (a pick copied in: unpacked, gone once the release is in)
                         continue;
                     }
                     const std::string to = a + baseName(f);
                     const bool placed = staged(f) ? SDL_RenamePath(f.c_str(), (to + ".part").c_str()) : copy.file(f, to + ".part"); // (a pick copied in: moved)
                     if (!placed || (SDL_RemovePath(to.c_str()), !SDL_RenamePath((to + ".part").c_str(), to.c_str()))) {
-                        SDL_RemovePath((to + ".part").c_str());
-                        for (const std::string& m : made) SDL_RemovePath(m.c_str());
+                        if (placed && staged(f)) SDL_RenamePath((to + ".part").c_str(), f.c_str()); // (home again)
+                        else SDL_RemovePath((to + ".part").c_str());
+                        undo();
                         return 0;
                     }
+                    if (staged(f)) moved.emplace_back(to, f);
                     made.push_back(to);
                 }
                 // (no APK chosen nor one by its package's name: each APK beside the picks tried in turn -
@@ -1384,10 +1441,11 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                         SDL_free(names);
                     }
                 if (!g.androidOk(a)) { // (not the game's: taken out again)
-                    for (const std::string& m : made) SDL_RemovePath(m.c_str());
+                    undo();
                     notGame = true;
                     return -1;
                 }
+                for (const std::string& f : spent) SDL_RemovePath(f.c_str());
                 dest = a;
                 return 1;
             });
@@ -1629,21 +1687,33 @@ bool importCopy(const SetupGame& g, const std::string& picked, const std::string
     }
     answers.push_back("4");
     Script& s = script();
-    const Script keep = s; // (CRU_SETUP_ANSWERS' own, put back after)
+    struct Restore { // (CRU_SETUP_ANSWERS' own, put back after - a throw on the way out too)
+        Script& s;
+        const Script keep;
+        ~Restore() { s = keep; }
+    } restore{s, s};
     s.on = true, s.left = answers, s.progress = progress, s.told.clear();
-    const bool ran = runSetup(g, folder, std::string(), out);
-    const std::string told = s.told;
-    s = keep;
-    if (ran && (!out.ios.empty() || !out.android.empty() || !out.vita.empty())) return true;
-    why = told.empty() ? std::string("It couldn't be put in place in ") + folder : told;
+    // (this import's own outcome: paths `out` holds from an earlier call don't make a failed one look done)
+    SetupResult attempt;
+    const bool ran = runSetup(g, folder, std::string(), attempt);
+    if (ran && (!attempt.ios.empty() || !attempt.android.empty() || !attempt.vita.empty())) {
+        for (auto [to, from] : {std::pair{&out.ios, &attempt.ios}, {&out.android, &attempt.android}, {&out.vita, &attempt.vita},
+                                {&out.patch, &attempt.patch}})
+            if (!from->empty()) *to = *from;
+        return true;
+    }
+    why = s.told.empty() ? std::string("It couldn't be put in place in ") + folder : s.told;
     return false;
 }
 
 namespace {
+// `line` ("name size\n") one of the done list's records whole - not the end of another's ("a.zip" in "ba.zip")
+bool listed(const std::string& list, const std::string& line) { return ("\n" + list).find("\n" + line) != std::string::npos; }
+
 // A dump's archive copied into vita/ (.zip, .rar, .7z, .vpk - an iPhone has no setup to pick one, a phone's
 // copied over USB): the first not yet unpacked - vita/.unpacked lists those done (name and size) - unpacked
 // into vita/.unpack/, this game's parts alone; that folder ("" none). `archive` its name
-std::string unpackDroppedVitaArchive(const SetupGame& g, const std::string& v, std::string& archive, bool quiet) {
+std::string unpackDroppedVitaArchive(const SetupGame& g, const std::string& v, std::string& archive, std::string& record, bool quiet) {
     if (!kArchives) return {};
     std::string list;
     if (std::FILE* f = std::fopen((v + ".unpacked").c_str(), "rb")) {
@@ -1662,7 +1732,7 @@ std::string unpackDroppedVitaArchive(const SetupGame& g, const std::string& v, s
         if (!(endsWith(lower, ".zip") || endsWith(lower, ".rar") || endsWith(lower, ".7z") || endsWith(lower, ".vpk"))) continue;
         SDL_PathInfo info;
         line = n + " " + std::to_string(SDL_GetPathInfo(p.c_str(), &info) ? info.size : 0) + "\n";
-        if (list.find(line) == std::string::npos) pick = p;
+        if (!listed(list, line)) pick = p;
     }
     SDL_free(names);
     if (pick.empty()) return {};
@@ -1689,7 +1759,7 @@ std::string unpackDroppedVitaArchive(const SetupGame& g, const std::string& v, s
         removeTree(u);
         return {};
     }
-    if (std::FILE* f = std::fopen((v + ".unpacked").c_str(), "ab")) std::fputs(line.c_str(), f), std::fclose(f); // (once)
+    record = line; // (listed by the caller once the install is through - or the archive holds no release of this game)
     return u;
 }
 } // namespace
@@ -1698,15 +1768,22 @@ bool installDroppedVita(const SetupGame& g, const std::string& folder, SetupResu
     const std::string v = withSlash(folder) + "vita/";
     if (!isDir(v)) return false;
     VitaInstall in;
-    std::string unpacked, archive; // (a dump's archive copied in: unpacked first, gone after)
+    std::string unpacked, archive, record; // (a dump's archive copied in: unpacked first, gone after)
+    // (the archive listed done once it has given what it can: installed, or no release of this game in it - not
+    // after a failure to write, which a later start retries once space is freed)
+    auto done = [&] {
+        if (record.empty()) return;
+        if (std::FILE* f = std::fopen((v + ".unpacked").c_str(), "ab")) std::fputs(record.c_str(), f), std::fclose(f); // (once)
+    };
     if (!findVitaInstall(v, g, in)) { // (none; the trilogy without this game's add-on: the message where no copy is found)
         const bool video = SDL_InitSubSystem(SDL_INIT_VIDEO); // (the progress window)
-        unpacked = unpackDroppedVitaArchive(g, v, archive, quiet);
+        unpacked = unpackDroppedVitaArchive(g, v, archive, record, quiet);
         if (video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
         if (unpacked.empty()) return false;
         if (!findVitaInstall(unpacked, g, in)) {
             note(g, trf("{0} holds no {1} ({2}) as the port reads it.", {archive, g.title, g.vitaId}), quiet);
             removeTree(unpacked);
+            done();
             return false;
         }
     }
@@ -1723,6 +1800,7 @@ bool installDroppedVita(const SetupGame& g, const std::string& folder, SetupResu
     std::string dest, why;
     bool notGame = false;
     const int got = installVita(g, in, withSlash(folder), dest, why, notGame);
+    if (got > 0 || notGame) done();
     auto say = [&](const std::string& text) { note(g, text, quiet); };
     if (got > 0) {
         out.vita = dest;
@@ -1750,9 +1828,20 @@ bool installDroppedVita(const SetupGame& g, const std::string& folder, SetupResu
 
 std::function<void(const std::string&, double)> progressWindow(const SetupGame& g, const std::string& what) {
     // (opened at the first call - nothing to do, no window -, closed with the last copy of the function)
-    auto bar = std::make_shared<std::unique_ptr<Progress>>();
+    // (SDL's video taken once, for the window alone - not in a scripted setup, which has none - and given back
+    // after the window, when the last copy of the function goes: one Init, one Quit)
+    struct Video {
+        bool on = false;
+        std::unique_ptr<Progress> bar;
+        ~Video() {
+            bar.reset();
+            if (on) SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        }
+    };
+    auto video = std::make_shared<Video>();
     auto shown = std::make_shared<std::string>();
-    return [g, what, bar, shown](const std::string& item, double f) {
+    return [g, what, video, shown](const std::string& item, double f) {
+        std::unique_ptr<Progress>* bar = &video->bar;
         // (a scripted setup - CRU_SETUP_ANSWERS, importCopy's - hands the bar's own steps back here: not again)
         static bool inside = false;
         if (inside) return;
@@ -1761,7 +1850,7 @@ std::function<void(const std::string&, double)> progressWindow(const SetupGame& 
             ~Inside() { inside = false; }
         } in;
         if (!*bar) {
-            SDL_InitSubSystem(SDL_INIT_VIDEO); // (before the game's window: SDL may not be up yet)
+            if (!script().on && !video->on) video->on = SDL_InitSubSystem(SDL_INIT_VIDEO); // (before the game's window: SDL may not be up yet)
             *bar = std::make_unique<Progress>(g.title, what);
         }
         if (item != *shown) { // (each item named: logged, and on the bar)
@@ -1814,7 +1903,7 @@ bool installDroppedIpa(const SetupGame& g, const std::string& folder, bool quiet
             continue;
         }
         if (!endsWith(lowered(n), ".ipa")) continue;
-        if (list.find(doneLine(p)) == std::string::npos) ipas.push_back(p);
+        if (!listed(list, doneLine(p))) ipas.push_back(p);
     }
     SDL_free(names);
     if (ipas.empty() || haveApp) {
@@ -1829,12 +1918,9 @@ bool installDroppedIpa(const SetupGame& g, const std::string& folder, bool quiet
         bool ok;
         {
             Progress bar(g.title, trf("Unpacking {0} ...", {baseName(ipa)}));
-            ok = unpackIpa(ipa, t, app, &why, [&](double v) { bar.show(v); });
+            ok = unpackIpa(ipa, t, app, &why, [&](double v) { bar.show(v); }, g.iosOk);
         }
-        if (ok && g.iosOk && !g.iosOk(app)) { // (another app's .ipa: taken out again)
-            removeTree(app);
-            ok = false, why = trf("it isn't {0}'s iOS release", {g.title});
-        }
+        if (!ok && lastFailed() == Failed::NotInIt) why = trf("it isn't {0}'s iOS release", {g.title}); // (another app's .ipa: not put in)
         if (!ok) note(g, trf("{0} can't be unpacked: {1}", {baseName(ipa), why}), quiet);
         else note(g, trf("{0} is unpacked into {1} - the .ipa isn't needed any more: delete it to get the space back.", {baseName(ipa), app}), quiet);
         any = any || ok;
@@ -1859,7 +1945,7 @@ bool installDroppedAndroid(const SetupGame& g, const std::string& folder, bool q
     for (int k = 0; names && k < count; ++k) {
         const std::string n = names[k], p = a + n;
         if (n.empty() || n[0] == '.' || isDir(p) || !androidBundle(n)) continue;
-        if (list.find(doneLine(p)) == std::string::npos) bundles.push_back(p);
+        if (!listed(list, doneLine(p))) bundles.push_back(p);
     }
     SDL_free(names);
     if (bundles.empty()) return false;
@@ -1919,7 +2005,7 @@ bool installDroppedPatch(const SetupGame& g, const std::string& folder, bool qui
         if (!(endsWith(n, ".rar") || endsWith(n, ".zip") || endsWith(n, ".7z"))) continue;
         SDL_PathInfo info;
         const std::string line = n + " " + std::to_string(SDL_GetPathInfo(p.c_str(), &info) ? info.size : 0) + "\n";
-        if (list.find(line) == std::string::npos) archives.push_back(p);
+        if (!listed(list, line)) archives.push_back(p);
     }
     SDL_free(names);
     if (archives.empty()) return false;

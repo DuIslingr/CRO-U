@@ -55,7 +55,10 @@ public:
     // mono PCM at 20 kHz. Clips are read from disk when played. One line plays at a time (a new
     // one replaces it), on the voice gain.
     bool hasVoices() const { return !lineTable_[0].empty() || !vitaLines_[0].empty(); }
-    int voiceClips(bool battle = false) const { return int(std::max(lineTable_[battle].size(), vitaLines_[battle].size())); }
+    // (the list clipAudio plays from: the Vita's whenever it is set)
+    int voiceClips(bool battle = false) const {
+        return int(vitaLines_[battle].empty() ? lineTable_[battle].size() : vitaLines_[battle].size());
+    }
     // The Vita's voices instead (voiceevnt.psarc / voicebtl.psarc: the same clips as ATRAC9, 48 kHz
     // mono, their names sorted in clip order - `_no_silent` first): `read` gets a file by name.
     // Brought to 2.2.0's loudness (the Vita's are 1.67 / 1.51 times louder, RMS).

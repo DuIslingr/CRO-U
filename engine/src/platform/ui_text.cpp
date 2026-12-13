@@ -219,8 +219,11 @@ std::string trf(const char* pattern, std::initializer_list<std::string> args) {
             size_t j = i + 1;
             while (j < p.size() && p[j] >= '0' && p[j] <= '9') ++j;
             if (j > i + 1 && j < p.size() && p[j] == '}') {
-                const size_t k = size_t(std::stoul(p.substr(i + 1, j - i - 1)));
-                if (k < a.size()) {
+                // (read without stoul: a translation's over-long index stays literal instead of throwing)
+                size_t k = 0;
+                const bool small = j - i - 1 <= 9;
+                for (size_t d = i + 1; small && d < j; ++d) k = k * 10 + size_t(p[d] - '0');
+                if (small && k < a.size()) {
                     out += a[k];
                     i = j;
                     continue;

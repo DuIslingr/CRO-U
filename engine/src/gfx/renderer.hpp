@@ -75,7 +75,8 @@ public:
     // A plain colour over any four corners (top left, top right, bottom right, bottom left)
     void fillQuad(const float xy[8], float r, float g, float b, float a);
 
-    // Converts window pixel coordinates to logical coordinates.
+    // Converts frame pixel coordinates to logical coordinates: the window's pixels times frameWidth() / the
+    // window's width (as every caller scales them, between frames - render scale included), not raw window pixels
     void toLogical(float px, float py, float& lx, float& ly) const;
 
     // 3D path. begin3D clears depth and sets the viewport to the letterboxed screen.
@@ -150,7 +151,11 @@ public:
     void layoutToScreen(float& x, float& y) const;
     // The visible screen's right / top edge in the layout's units (toLogical's)
     float layoutRight() const { return phone_ ? screenW_ * 0.5f + screenW_ * 0.5f / layoutScale() : screenW_; }
-    float layoutTop() const { return phone_ ? 384.0f - 384.0f / layoutScale() : 0.0f; }
+    float layoutTop() const { // (screen y 0 through screenToLayout: the Vita's layers 3 / 7 moved as well)
+        float x = 0, y = 0;
+        screenToLayout(x, y);
+        return phone_ ? y : 0.0f;
+    }
     void screenToLayout(float& x, float& y) const;
     // Frames rendered at `scale` x the window's pixels and with `samples` x MSAA, where the
     // device renders offscreen (Vulkan); the frame is then scaled to the window

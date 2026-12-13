@@ -6,6 +6,7 @@
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
 #include "bcdec/bcdec.h" // (iOrange's block-compression decoder: MIT / Unlicense)
+#include "platform/atomic_file.hpp"
 
 #include <algorithm>
 
@@ -92,7 +93,9 @@ bool saveRawImage(const std::string& path, const Image& img) {
     put32(out, uint32_t(img.height));
     put32(out, (img.alphaOnly ? 1u : 0u) | uint32_t(img.storage) << 1);
     out.insert(out.end(), img.rgba.begin(), img.rgba.end());
-    return SDL_SaveFile(path.c_str(), out.data(), out.size());
+    // (staged and renamed into place: SDL_SaveFile writes in place and ignores a failed close, so a cut-short
+    // file would stand - and --export-textures skips any file already there)
+    return crstorage::replaceFile(path, std::string(out.begin(), out.end()));
 }
 
 namespace {
@@ -164,9 +167,13 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
     } else if ((pfFlags & 0x40u) && get32(p + 88) == 32) kind = kMasks; // (RGB, 32 bits a pixel: by its masks)
     else return what = "its pixel format (block-compressed or 32-bit read)", false;
     out.width = int(w), out.height = int(h);
-    out.rgba.assign(size_t(w) * h * 4, 0);
+    // (the pixels are allocated only once the file holds them: a header alone can ask for 256 MB)
     if (kind == kRgba || kind == kBgra || kind == kBgrx || kind == kMasks) {
-        if (n - at < size_t(w) * h * 4) return what = "its pixels cut short", false;
+        // rows a declared pitch apart (DDSD_PITCH), else packed; a pitch under a row's width is a writer's slip
+        const uint32_t declared = get32(p + 20);
+        const size_t pitch = (get32(p + 8) & 0x8u) && declared >= size_t(w) * 4 ? declared : size_t(w) * 4;
+        if (n - at < pitch * (h - 1) + size_t(w) * 4) return what = "its pixels cut short", false;
+        out.rgba.assign(size_t(w) * h * 4, 0);
         uint32_t m[4] = {0xffu, 0xff00u, 0xff0000u, 0xff000000u}; // (R, G, B, A in a little-endian 32-bit pixel)
         if (kind == kBgra || kind == kBgrx) m[0] = 0xff0000u, m[2] = 0xffu;
         if (kind == kBgrx) m[3] = 0;
@@ -182,7 +189,7 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
             return uint8_t(((v & mask) >> shift) * 255u / top);
         };
         for (size_t i = 0; i < size_t(w) * h; ++i) {
-            const uint32_t v = get32(p + at + i * 4);
+            const uint32_t v = get32(p + at + (i / w) * pitch + (i % w) * 4);
             for (int c = 0; c < 4; ++c) out.rgba[i * 4 + size_t(c)] = channel(v, m[c]);
         }
         return true;
@@ -190,6 +197,7 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
     const size_t block = kind == kBc1 || kind == kBc4 ? 8 : 16;
     const uint32_t bx = (w + 3) / 4, by = (h + 3) / 4;
     if ((n - at) / block < size_t(bx) * by) return what = "its blocks cut short", false;
+    out.rgba.assign(size_t(w) * h * 4, 0);
     uint8_t tile[4 * 4 * 4];
     for (uint32_t y = 0; y < by; ++y)
         for (uint32_t x = 0; x < bx; ++x) {
@@ -248,7 +256,7 @@ bool savePngImage(const std::string& path, const Image& img) {
     chunk.insert(chunk.end(), text.begin(), text.end());
     putBe32(chunk, crc32Of(chunk.data() + 4, chunk.size() - 4));
     png.insert(png.begin() + 33, chunk.begin(), chunk.end());
-    return SDL_SaveFile(path.c_str(), png.data(), png.size());
+    return crstorage::replaceFile(path, std::string(png.begin(), png.end())); // (staged: as saveRawImage)
 }
 
 bool loadHdImage(const std::string& dir, const Image& original, Image& out, std::string* why) {

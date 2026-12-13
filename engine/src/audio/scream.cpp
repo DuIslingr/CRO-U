@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <tuple>
 
 #include "hevag_coefs.h" // third_party/hevag (vgmstream's table, its licence beside it)
 
@@ -57,11 +59,17 @@ bool parseScreamBank(const std::vector<uint8_t>& file, std::vector<PcmSound>& ou
     const size_t size = file.size();
     if (size < 0x20) return fail("too short");
     const uint32_t sb = le32(d + 0x08), data = le32(d + 0x10);
-    if (sb + 0x40 > size || std::memcmp(d + sb, "SBlk", 4) != 0) return fail("no SBlk block");
+    if (size_t(sb) + 0x40 > size || std::memcmp(d + sb, "SBlk", 4) != 0) return fail("no SBlk block"); // (size_t: sb + 0x40 wrapped)
     if (le32(d + sb + 4) != 9) return fail("SBlk version not 9");
     const int sounds = le16(d + sb + 0x16);
     const size_t t1 = sb + le32(d + sb + 0x1c), t2 = sb + le32(d + sb + 0x20), t3 = sb + le32(d + sb + 0x34);
     out.assign(size_t(sounds), PcmSound());
+    // A wave several sounds play is decoded once (each sound keeps its own copy and rate), and the
+    // bank's PCM held to a budget: 3.5 bytes of PCM per byte of HE-VAG, so a bank whose sounds all
+    // name its largest wave could ask for gigabytes. Sounds past the budget stay silent, in their slots
+    constexpr size_t kPcmBudget = size_t(512) << 20;
+    size_t total = 0;
+    std::map<std::tuple<size_t, size_t, int>, size_t> decoded; // (offset, length, channels) -> its first sound
     for (int s = 0; s < sounds; ++s) {
         const size_t e = t1 + 12 * size_t(s);
         if (e + 12 > size) return fail("sound table past the end");
@@ -82,6 +90,15 @@ bool parseScreamBank(const std::vector<uint8_t>& file, std::vector<PcmSound>& ou
             p.channels = subtype == 3 ? 2 : 1;
             p.rate = noteRate(d[h + 2], d[h + 3]);
             p.bits = 16;
+            const size_t bytes = (len - 0x20) / 16 / size_t(p.channels) * 28 * size_t(p.channels) * 2;
+            if (bytes > kPcmBudget - total) break;
+            total += bytes;
+            const auto key = std::make_tuple(off, size_t(len), p.channels);
+            if (auto it = decoded.find(key); it != decoded.end()) {
+                p.data = out[it->second].data;
+                break;
+            }
+            decoded[key] = size_t(s);
             std::vector<int16_t> pcm;
             decodeHevag(d + off + 0x20, len - 0x20, p.channels, pcm);
             p.data.resize(pcm.size() * 2);
