@@ -111,11 +111,37 @@ int main() {
         cr::importCopy(g, dump, empty, out, why, notACopy, {});
         check(!has(sv + "PCSG00457.carried"), "a stale list cleared by a setup with nothing to carry");
     }
+    // a list there that can't be read (a folder in its place here): what was carried unknown - the .part and the list
+    // kept, not dropped; the next setup stops before them
+    fs::create_directories(fs::u8path(v + "PCSG00457.carried"), ec), fs::create_directories(fs::u8path(v + "PCSG00457.part"), ec);
+    fs::rename(fs::u8path(t + "CR1"), fs::u8path(v + "PCSG00457.part/CR1"), ec);
+    check(!cr::vitaUncarry(g, game) && has(v + "PCSG00457.part/CR1/marker.txt") && has(v + "PCSG00457.carried"),
+          "an unreadable list: the .part kept");
+    check(import(dump).empty() && has(v + "PCSG00457.part/CR1/marker.txt") && has(t + "CRO/resources/cro.psarc"),
+          "an unreadable list: the next setup stops before it");
+    fs::remove_all(fs::u8path(v + "PCSG00457.carried"), ec), listed("CR1\n");
+    // another port's setup in the shared folder now (its lock held): its .part no leftover - kept, and no setup here
+    {
+        const cr::FileLock busy(v + "PCSG00457.lock");
+        check(busy.held, "the shared folder's lock taken");
+        check(!cr::vitaUncarry(g, game) && has(v + "PCSG00457.part/CR1/marker.txt"), "a running setup's .part left to it");
+        check(import(dump).empty() && has(v + "PCSG00457.part/CR1/marker.txt"), "no setup while another port's runs");
+    }
+    check(cr::vitaUncarry(g, game) && has(t + "CR1/marker.txt") && !has(v + "PCSG00457.carried"), "once it is done, recovered");
+    fs::remove_all(fs::u8path(v + "PCSG00457.part"), ec); // (the start's sweep's part)
     // whose copy vita/ holds
     const std::string other = (root / "other").u8string() + "/";
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");
     put(other + "vita/PCSG00457/CR1/marker.txt"), put(other + "vita/.unpacked");
     check(!cr::vitaHoldsCopy(g, other), "the other games' trilogy folder isn't CRO's copy");
+    put(other + "vita/PCSG00457.lock"), put(other + "vita/PCSG00457.carried"), put(other + "vita/PCSG00457.part/CR1.self");
+    check(!cr::vitaHoldsCopy(g, other), "the shared lock, a carry list or a staged copy beside it isn't CRO's copy either");
+    put(other + "vita/PCSG00457.old/CR2/marker.txt");
+    check(!cr::vitaHoldsCopy(g, other), "nor the other games' folder set aside as .old");
+    put(other + "vita/PCSG00457.old/CRO.self");
+    check(cr::vitaHoldsCopy(g, other), "a .old with CRO in it is");
+    fs::remove_all(fs::u8path(other + "vita/PCSG00457.old"), ec);
+    fs::remove(fs::u8path(other + "vita/PCSG00457.carried"), ec), fs::remove_all(fs::u8path(other + "vita/PCSG00457.part"), ec);
     put(other + "vita/PCSG00457/CRO.self");
     check(cr::vitaHoldsCopy(g, other), "with CRO's program in it, it is");
     fs::remove(fs::u8path(other + "vita/PCSG00457/CRO.self"), ec), put(other + "vita/PCSG00499/eboot.bin");
