@@ -187,6 +187,8 @@ def main():
     wanted = {}
     wanted["template.pot"] = render(TEMPLATE_HEADER, [([], found[k], k, "", False) for k in order])
     if "--new" in args:
+        if check:
+            sys.exit("--check writes nothing: run --new without it")
         i = args.index("--new")
         code, name = args[i + 1], args[i + 2]
         path = os.path.join(LANG, code + ".po")
