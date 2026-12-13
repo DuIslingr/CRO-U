@@ -1308,12 +1308,15 @@ constexpr UpscaleMode kUpscaleModes[] = {
 constexpr const char* kUpscalerName[] = {N_("Off"), "FSR 3.1", "DLSS", "MetalFX", "FSR 4"};
 constexpr cr::Upscaler kUpscaler[] = {cr::Upscaler::Off, cr::Upscaler::Fsr3, cr::Upscaler::Dlss, cr::Upscaler::MetalFx, cr::Upscaler::Fsr4};
 constexpr int kUpscalers = 5;
-// (MetalFX is Apple's own, FSR 4 - AMD's DLLs in fsr4/ - Linux's and Windows': the options step over the other's slot)
+// (MetalFX is Apple's own, FSR 4 - AMD's DLLs in fsr4/ - Linux's and Windows' on x86-64, as vk_fsr4.cpp's
+// kPlatform: the options step over a slot the build can never run - Android's and ARM's both)
 constexpr bool upscalerHere(int u) {
 #ifdef __APPLE__
     return u != 4;
-#else
+#elif (defined(__linux__) && !defined(__ANDROID__) && defined(__x86_64__)) || (defined(_WIN32) && defined(_WIN64))
     return u != 3;
+#else
+    return u != 3 && u != 4;
 #endif
 }
 
