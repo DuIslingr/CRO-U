@@ -250,6 +250,9 @@ std::string saveDir() {
                 SDL_IOStream* m = SDL_IOFromFile(marker.c_str(), "wb");
                 if (!m || !SDL_CloseIO(m)) { // (unmarked, a copy cut short would pass for a whole one next start)
                     SDL_Log("user folder: %s can't be marked (%s) - the per-user folder for now", marker.c_str(), SDL_GetError());
+                    // (the folder this start made for it - empty - gone again: left, the next start would take it
+                    // for one already set up and copy nothing)
+                    if (!had && !SDL_RemovePath(d.c_str())) SDL_Log("user folder: %s not removed (%s)", d.c_str(), SDL_GetError());
                     return old;
                 }
                 if (!copyTree(old, d, d)) {

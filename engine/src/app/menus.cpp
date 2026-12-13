@@ -5505,7 +5505,10 @@ bool titleAnnounce(App& app) {
     cr::SaveData d;
     const bool haveData = readData(app, d);
     cr::GameState& g = haveData ? d.game : app.game;
-    if (!haveData) // (no save to keep the boards' marks: the ones seen before)
+    // (the marks kept with the save - not one read from the older slots over a data.dat that can't be read:
+    // then, as with no save, they are the settings')
+    const bool own = haveData && !dataUnreadable(app);
+    if (!own) // (no save of its own to keep the boards' marks: the ones seen before)
         for (int f : app.seenFlags) g.setFlag(f, true);
     const std::vector<uint32_t> before = g.flags;
     for (int f = 101; f <= 106; ++f) g.setFlag(f, true); // (3.1.0's _gameapp_prc)
@@ -5533,8 +5536,6 @@ bool titleAnnounce(App& app) {
             if (g.flag(0x65 + i) && !g.flag(0x76 + i)) g.setFlag(0x76 + i, true);
     bool voices = false;
     if (g.flag(0x6b) && !g.flag(0x75)) g.setFlag(0x75, true), voices = true;
-    // (the marks go with the save - not one read from the older slots over a data.dat that can't be read)
-    const bool own = haveData && !dataUnreadable(app);
     if (own && g.flags != before) cr::writeSave(dataPath(app), d);
     else if (!own && g.flags != before) { // (or with the settings, until there is one)
         for (int f = 0x6f; f <= 0x7b; ++f)

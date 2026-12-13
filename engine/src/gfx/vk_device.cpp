@@ -183,6 +183,7 @@ struct Frame {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkCommandBuffer cmd2 = VK_NULL_HANDLE; // (the frame after MetalFX's scaler: vk_metalfx.hpp)
     VkFence fence = VK_NULL_HANDLE;
+    bool unsignalled = false; // (reset, and its fallback batch refused too: nothing will signal it - not waited on)
     VkSemaphore acquired = VK_NULL_HANDLE;
     VkBuffer ring = VK_NULL_HANDLE;
     VkDeviceMemory ringMemory = VK_NULL_HANDLE;
@@ -411,7 +412,8 @@ public:
         h = std::max(h, 1);
         ++serial_;
         Frame& f = frames_[serial_ % kFrames];
-        vkWaitForFences(device_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+        if (!f.unsignalled) vkWaitForFences(device_, 1, &f.fence, VK_TRUE, UINT64_MAX);
+        f.unsignalled = false;
         vkResetFences(device_, 1, &f.fence);
         applyFiltering();
         runDeletions(serial_ >= kFrames ? serial_ - kFrames : 0);
@@ -441,7 +443,7 @@ public:
                 // No frame to draw into (out of memory): nothing is recorded - every draw sees no command buffer
                 // and endFrame no frame - and an empty batch signals the fence just reset, for its next wait
                 ++errors_;
-                ok(vkQueueSubmit(queue_, 1, &kEmptySubmit, f.fence));
+                f.unsignalled = !ok(vkQueueSubmit(queue_, 1, &kEmptySubmit, f.fence)); // (refused too: not waited on)
                 return;
             }
         }
@@ -794,7 +796,7 @@ public:
                 empty.pWaitDstStageMask = &allStages;
                 swapchainDirty_ = true;
             }
-            ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+            f.unsignalled = !ok(vkQueueSubmit(queue_, 1, &empty, f.fence)); // (refused too: not waited on)
             image = UINT32_MAX;
         }
         if (image != UINT32_MAX) {

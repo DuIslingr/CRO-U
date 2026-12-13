@@ -1197,10 +1197,11 @@ bool gameObb(const SetupGame& g, const std::string& entry) {
 }
 
 // android/'s file `to` about to be replaced: the one there set aside as <to>.old (`kept`), put back by undoAndroid when
-// the release doesn't make it whole - once per try: a file replaced again keeps the first one set aside
-void setAside(const std::string& to, std::vector<std::string>& kept) {
+// the release doesn't make it whole - once per try: a file replaced again keeps the first one set aside, and one this
+// try made itself (`made`: two entries of one name) is no original - replaced, not kept
+void setAside(const std::string& to, std::vector<std::string>& kept, const std::vector<std::string>& made) {
     if (!SDL_GetPathInfo(to.c_str(), nullptr)) return;
-    if (std::find(kept.begin(), kept.end(), to) == kept.end()) {
+    if (std::find(kept.begin(), kept.end(), to) == kept.end() && std::find(made.begin(), made.end(), to) == made.end()) {
         SDL_RemovePath((to + ".old").c_str());
         if (SDL_RenamePath(to.c_str(), (to + ".old").c_str())) return kept.push_back(to);
     }
@@ -1247,7 +1248,7 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
         ok = unpackEntry(f, e, part, error, [&](uint64_t n) {
             if (progress && total) progress(double(done + n) / double(total));
         });
-        if (ok) setAside(to, kept), ok = SDL_RenamePath(part.c_str(), to.c_str()) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBe);
+        if (ok) setAside(to, kept, made), ok = SDL_RenamePath(part.c_str(), to.c_str()) || fail(error, trf("{0}: can't be made", {to}), Failed::CantBe);
         if (!ok) {
             SDL_RemovePath(part.c_str());
             break;
@@ -1419,13 +1420,11 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                 for (const std::string& f : files) {
                     if (androidBundle(f)) { // (an .xapk / .apks: its OBB and APKs unpacked into android/, not the bundle copied - read as they are)
                         const uint64_t at = copy.done, size = fileBytes(f);
-                        std::vector<std::string> parts;
                         std::string why;
-                        const bool got = unbundleAndroid(g, f, a, parts, kept, &why, [&](double v) {
+                        const bool got = unbundleAndroid(g, f, a, made, kept, &why, [&](double v) {
                             copy.done = at + uint64_t(v * double(size));
                             if (total) bar.show(double(copy.done) / double(total));
                         });
-                        made.insert(made.end(), parts.begin(), parts.end());
                         if (!got) {
                             SDL_Log("setup: %s: %s", f.c_str(), why.c_str());
                             undo();
@@ -1439,7 +1438,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                     }
                     const std::string to = a + baseName(f);
                     const bool placed = staged(f) ? SDL_RenamePath(f.c_str(), (to + ".part").c_str()) : copy.file(f, to + ".part"); // (a pick copied in: moved)
-                    if (!placed || (setAside(to, kept), !SDL_RenamePath((to + ".part").c_str(), to.c_str()))) {
+                    if (!placed || (setAside(to, kept, made), !SDL_RenamePath((to + ".part").c_str(), to.c_str()))) {
                         if (placed && staged(f)) SDL_RenamePath((to + ".part").c_str(), f.c_str()); // (home again)
                         else SDL_RemovePath((to + ".part").c_str());
                         undo();
@@ -1458,7 +1457,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                             const std::string from = d + names[k], to = a + names[k];
                             if (fileBytes(from) > (uint64_t(256) << 20) || !copy.file(from, to + ".part")) continue; // (an APK, not a game's data)
                             const bool had = std::find(kept.begin(), kept.end(), to) != kept.end();
-                            setAside(to, kept);
+                            setAside(to, kept, made);
                             if (SDL_RenamePath((to + ".part").c_str(), to.c_str()) && g.androidOk(a)) {
                                 made.push_back(to);
                                 continue;

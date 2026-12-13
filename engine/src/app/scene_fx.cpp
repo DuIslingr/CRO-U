@@ -1716,6 +1716,7 @@ void resetAnswer(App& app, bool yes) {
     for (int pair = 1; pair <= 4; ++pair) remove(slotPath(app, pair));
     remove(dataPath(app));
     remove(savePath(app, "resume.dat"));
+    remove(savePath(app, "resume.dat.loading")); // (a point a crash in its load left aside: offered again otherwise)
     app.game = cr::GameState();
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
     if (!kept.empty()) {
