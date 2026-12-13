@@ -75,6 +75,10 @@ private:
     VkPhysicalDeviceVulkan11Features f11_{};
     VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives_{};
     VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent_{};
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR coopMatrix_{}; // (FSR 4's ML passes: matrix cores, float8 on RDNA 4)
+#ifdef VK_EXT_shader_float8
+    VkPhysicalDeviceShaderFloat8FeaturesEXT float8_{};
+#endif
 };
 
 } // namespace cr

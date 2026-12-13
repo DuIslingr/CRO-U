@@ -75,7 +75,8 @@ public:
     // A plain colour over any four corners (top left, top right, bottom right, bottom left)
     void fillQuad(const float xy[8], float r, float g, float b, float a);
 
-    // Converts window pixel coordinates to logical coordinates.
+    // Converts frame pixel coordinates to logical coordinates: the window's pixels times frameWidth() / the
+    // window's width (as every caller scales them, between frames - render scale included), not raw window pixels
     void toLogical(float px, float py, float& lx, float& ly) const;
 
     // 3D path. begin3D clears depth and sets the viewport to the letterboxed screen.
