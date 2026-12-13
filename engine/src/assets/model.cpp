@@ -611,6 +611,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
             return;
         }
         const size_t nPos = vb.pos.size() / 3;
+        if (nPos == 0) return; // (no positions - only UVs or colours: nothing to place its vertices at)
         if (sk && (size_t(sk->nPositions) != nPos)) sk = nullptr; // mismatched skin: draw rigidly
         Mesh m;
         m.skinned = sk != nullptr;
