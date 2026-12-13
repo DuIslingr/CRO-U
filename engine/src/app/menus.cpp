@@ -267,7 +267,10 @@ bool readData(const App& app, cr::SaveData& d) {
         } else d.game.otherBag = own, d.game.otherOz = oz;
     }
     cr::splitSharedGenes(d.game, app.itemTable);
-    cr::writeSave(dataPath(app), d);
+    // folded into data.dat only when there is none: one there that couldn't be read (damaged, a newer
+    // version's) is the player's newer game - not written over by the old slots unasked
+    if (!SDL_GetPathInfo(dataPath(app).c_str(), nullptr)) cr::writeSave(dataPath(app), d);
+    else SDL_Log("data.dat: can't be read - the older saves shown, data.dat left as it is");
     return true;
 }
 
