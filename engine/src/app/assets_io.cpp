@@ -44,9 +44,9 @@ bool isModelFile(const App& app, const std::string& name) {
     if (app.vitaOnly || app.androidOnly) {
         std::vector<uint8_t> f;
         if (!(app.vitaOnly ? app.vita.read(name, f) : app.android.read(name, f)) || f.size() < 8) return false;
-        uint32_t off = 0;
-        std::memcpy(&off, f.data(), 4);
-        return off + 4 <= f.size() && std::memcmp(&f[off], "MCM_", 4) == 0;
+        const uint32_t off = uint32_t(f[0]) | uint32_t(f[1]) << 8 | uint32_t(f[2]) << 16 | uint32_t(f[3]) << 24;
+        // Compared in size_t: off + 4 in 32 bits wraps for an offset near 4 GiB and would pass.
+        return off <= f.size() - 4 && std::memcmp(&f[off], "MCM_", 4) == 0;
     }
     const std::string path = app.dataDir + name;
     SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");
@@ -337,6 +337,9 @@ void vitaAudio(App& app) {
 
 
 
+// saveMix's write: false when settings.ini couldn't be written (the folder hand-offs say so)
+bool writeSettings(const App& app);
+
 // Options' Vita Assets: the folder dialog answers on its own thread; the menu takes it next frame
 std::mutex vitaPickMutex;
 std::string vitaPicked;
@@ -367,18 +370,26 @@ void takeVitaFolder(App& app) {
         if ((found = probe.open(path + rel))) break;
     if (!found) { app.vitaNote = "No Vita data (CRO/resources/cro.psarc) in that folder"; return; }
     app.vitaPath = path;
-    app.vitaNote = path == app.vitaLoaded ? "In use" : "Used from the next start: " + path;
-    saveMix(app);
+    app.vitaNote = !writeSettings(app) ? "Not saved (settings.ini can't be written): " + path // (picking it again retries)
+                 : path == app.vitaLoaded ? "In use"
+                                          : "Used from the next start: " + path;
 }
 
 // The game's own expansion file in `path` (a folder, or the .obb itself) and the APK (or
 // classes.dex) beside it whose table adds up to it - not another release's in the same folder
 constexpr const char* kObbPackage = ".com.square_enix.chaosringsomega.googleplay.obb";
 bool findAndroid(const std::string& path, cr::ObbArchive& out, std::string* error) {
-    std::string dir = path, obb;
+    std::string dir = path;
+    std::vector<std::string> obbs; // (the one given, else every main.* in the folder: the first may be another release's)
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     SDL_PathInfo info;
-    if (SDL_GetPathInfo(dir.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) obb = dir, dir = dir.substr(0, dir.rfind('/'));
+    if (SDL_GetPathInfo(dir.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) {
+        // its folder: a bare name's is the current one; a Windows path's may end at a backslash
+        obbs.push_back(dir);
+        const size_t slash = dir.find_last_of("/\\");
+        dir = slash == std::string::npos ? std::string(".") : dir.substr(0, slash);
+    }
+    const bool given = !obbs.empty();
     int count = 0;
     char** files = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
     std::vector<std::string> tables;
@@ -387,15 +398,16 @@ bool findAndroid(const std::string& path, cr::ObbArchive& out, std::string* erro
         const auto ends = [&](const std::string& sfx) {
             return n.size() > sfx.size() && SDL_strcasecmp(n.c_str() + n.size() - sfx.size(), sfx.c_str()) == 0;
         };
-        if (obb.empty() && n.compare(0, 5, "main.") == 0 && ends(kObbPackage)) obb = dir + "/" + n;
+        if (!given && n.compare(0, 5, "main.") == 0 && ends(kObbPackage)) obbs.push_back(dir + "/" + n);
         if (ends(".apk") || n == "classes.dex") tables.push_back(dir + "/" + n);
     }
     SDL_free(files);
-    if (obb.empty()) { if (error) *error = "no main.*" + std::string(kObbPackage) + " in " + dir; return false; }
+    if (obbs.empty()) { if (error) *error = "no main.*" + std::string(kObbPackage) + " in " + dir; return false; }
     std::string why = "no APK beside it";
-    for (const std::string& t : tables)
-        if (out.open(obb, t, &why)) return true;
-    if (error) *error = obb + ": " + why;
+    for (const std::string& obb : obbs)
+        for (const std::string& t : tables)
+            if (out.open(obb, t, &why)) return true;
+    if (error) *error = obbs.back() + ": " + why;
     return false;
 }
 
@@ -411,7 +423,8 @@ bool openAndroid(App& app, const std::string& path) {
         // Alone (no iOS data) every file comes from it by its own name (its _ipad art too, as
         // 3.1.0's iPad data); the voice banks streamed from inside the OBB
         const std::string obb = app.android.path();
-        app.dataDir = obb.substr(0, obb.rfind('/') + 1);
+        const size_t slash = obb.find_last_of("/\\"); // (npos + 1: a bare name's folder, the current one)
+        app.dataDir = obb.substr(0, slash + 1);
         cr::setDataOverlay(app.dataDir, [&app](const std::string& name, std::vector<uint8_t>& out) { return app.android.read(name, out); });
         app.sound.setLocator([&app](const std::string& name, std::string& file, uint64_t& offset, uint64_t& size) {
             uint32_t n = 0;
@@ -451,8 +464,9 @@ void takeAndroidFolder(App& app) {
     std::string err;
     if (!findAndroid(path, probe, &err)) { app.androidNote = err; return; }
     app.androidPath = path;
-    app.androidNote = path == app.androidLoaded ? "In use" : "Used from the next start: " + path;
-    saveMix(app);
+    app.androidNote = !writeSettings(app) ? "Not saved (settings.ini can't be written): " + path // (picking it again retries)
+                 : path == app.androidLoaded ? "In use"
+                                             : "Used from the next start: " + path;
 }
 
 
@@ -743,6 +757,9 @@ std::string settingsPath() { return userDir() + "settings.ini"; }
 // --set <key>=<value> (repeatable): a settings.ini setting for this run, read as if the file had it, and not
 // written back while it keeps that value (the r/decomps standards' catch-all; CR1-U's, CR2-U's and CR3-U's too)
 static std::vector<std::pair<std::string, std::string>> gSettingOverrides;
+// each --set key's line as settingsText writes it once loaded (loadMix): the value in effect in the writer's own
+// spelling - "master=050" loads as 50 and "master=150" as 100, which no longer match their argument's text
+static std::unordered_map<std::string, std::string> gOverrideLoaded;
 bool settingOverridesFromArgs(int argc, char** argv, std::string& bad) {
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -797,11 +814,17 @@ std::string withoutOverrides(std::string text) {
     char* raw = static_cast<char*>(SDL_LoadFile(settingsPath().c_str(), &n));
     const std::string file = raw ? std::string(raw, n) : std::string();
     SDL_free(raw);
-    for (const auto& [key, value] : gSettingOverrides) {
+    std::vector<std::string> done;
+    for (auto o = gSettingOverrides.rbegin(); o != gSettingOverrides.rend(); ++o) { // (a key's last --set: the one in effect)
+        const auto& [key, value] = *o;
+        if (std::find(done.begin(), done.end(), key) != done.end()) continue;
+        done.push_back(key);
         const size_t at = settingLine(text, key);
         if (at == std::string::npos) continue;
         const size_t end = std::min(text.find('\n', at), text.size());
-        if (text.compare(at, end - at, key + "=" + value) != 0) continue; // (changed since: the player's)
+        const auto loaded = gOverrideLoaded.find(key);
+        if (text.compare(at, end - at, loaded != gOverrideLoaded.end() ? loaded->second : key + "=" + value) != 0)
+            continue; // (changed since: the player's)
         const size_t f = settingLine(file, key);
         if (f == std::string::npos) text.erase(at, std::min(end + 1, text.size()) - at);
         else text.replace(at, end - at, file.substr(f, std::min(file.find('\n', f), file.size()) - f));
@@ -876,14 +899,20 @@ bool openFanTranslation(App& app, const std::string& path) {
     std::error_code ec;
     std::vector<uint8_t> sys;
     if (loose) { // every file of the folder sys.evt is in (and below it): its .evt, its .gxt art
-        const std::filesystem::path dir = std::filesystem::u8path(found).parent_path();
+        std::filesystem::path dir = std::filesystem::u8path(found).parent_path();
+        if (dir.empty()) dir = "."; // (a bare --translation sys.evt: the current folder's)
+        std::unordered_map<std::string, int> depthOf; // the shallowest of a name wins (the iterator goes depth-first, in
+                                                      // the folder's own order); the same depth: the first path by name
         std::filesystem::recursive_directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end;
         for (; it != end && !ec; it.increment(ec)) {
             if (it.depth() >= 4) it.disable_recursion_pending();
             if (!it->is_regular_file(ec)) continue;
             std::string key = it->path().filename().u8string();
             for (char& c : key) c = char(std::tolower(static_cast<unsigned char>(c)));
-            f.files.emplace(key, it->path().u8string()); // (the shallowest of a name: directory order is breadth-first enough here)
+            const std::string path = it->path().u8string();
+            const auto [at, added] = depthOf.emplace(key, it.depth());
+            if (added || it.depth() < at->second || (it.depth() == at->second && path < f.files[key]))
+                at->second = it.depth(), f.files[key] = path;
         }
     } else {
         std::string error;
@@ -978,6 +1007,11 @@ void loadMix(App& app) {
             }
         }
         SDL_free(text);
+        gOverrideLoaded.clear();
+        const std::string loaded = settingsText(app);
+        for (const auto& [key, value] : gSettingOverrides)
+            if (const size_t at = settingLine(loaded, key); at != std::string::npos)
+                gOverrideLoaded[key] = loaded.substr(at, std::min(loaded.find('\n', at), loaded.size()) - at);
     }
     SDL_Log("mix: master %d, music %d, effects %d, voice %d, %zu voice entries (%s)", app.mix.master, app.mix.music,
             app.mix.effects, app.mix.voice, app.voiceEntries.size(), settingsPath().c_str());
@@ -1029,11 +1063,14 @@ std::string settingsText(const App& app) {
     return all;
 }
 
-void saveMix(const App& app) {
-    if (!app.persist) return;
+bool writeSettings(const App& app) {
+    if (!app.persist) return true; // (tests: nothing written, nothing lost)
     std::string error;
-    if (!crstorage::replaceFile(settingsPath(), withoutOverrides(settingsText(app)), &error)) SDL_Log("settings: %s", error.c_str());
+    if (crstorage::replaceFile(settingsPath(), withoutOverrides(settingsText(app)), &error)) return true;
+    SDL_Log("settings: %s", error.c_str());
+    return false;
 }
+void saveMix(const App& app) { writeSettings(app); }
 
 } // namespace crapp
 
