@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "グラフィック"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "取り込みましたが、{0}を置き換えられませんでした。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "セーブフォルダを確認してから、もう一度取り込んでください。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "テキスト言語"
 
@@ -107,8 +115,13 @@ msgid ""
 msgstr "操作ヒントとステータス表示を出す。オフでWASDの説明を隠す。F3で切り替え"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vitaセーブ取り込み"
+msgid "Choose Archive"
+msgstr "アーカイブを選択"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+msgstr "復号済みのVitaセーブデータのフォルダを.zip、.7z、.rarにまとめたものを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -118,6 +131,10 @@ msgstr "フォルダを選択"
 msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
 msgstr "復号済みのVitaセーブデータのフォルダを選択。既存のセーブはバックアップされます"
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita Saves"
+msgstr "Vitaセーブ取り込み"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -510,6 +527,14 @@ msgstr "修正版"
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr "元の方式は8回ずらして描画し、修正版はアンチエイリアス付きで1回描画します。"
 
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "リセット未完了：{0}を削除できませんでした。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "セーブフォルダを確認してから、もう一度リセットしてください。"
+
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"
 msgstr "Vulkanレンダラーが必要です"
@@ -586,6 +611,10 @@ msgstr "開けません"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "Payload/<name>.appがありません（iOSアプリではありません）"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "iOSアプリではありません"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1106,6 +1135,10 @@ msgstr "今すぐ取り込みますか？"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "取り込みに失敗しました：{0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "ファイル選択画面を開けません：{0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

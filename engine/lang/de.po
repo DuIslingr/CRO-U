@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "Grafik"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "Importiert, aber {0} konnte nicht ersetzt werden."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "Prüfe den Speicherordner und importiere dann erneut."
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "Textsprache"
 
@@ -109,8 +117,14 @@ msgstr ""
 "Steuerungshinweise und Statusanzeige einblenden. Aus blendet die WASD-Hilfe aus; F3 schaltet direkt um."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vita-Saves importieren"
+msgid "Choose Archive"
+msgstr "Archiv wählen"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+msgstr ""
+"Den entschlüsselten Export der Vita-Spielstände als .zip, .7z oder .rar wählen. Vorhandene Spielstände werden gesichert."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -121,6 +135,10 @@ msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
 msgstr ""
 "Den entschlüsselten Export der Vita-Spielstände wählen. Vorhandene Spielstände werden gesichert."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita Saves"
+msgstr "Vita-Saves importieren"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -534,6 +552,14 @@ msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr ""
 "Original: acht versetzte Zeichnungen; korrigiert: ein geglätteter Durchgang."
 
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "Zurücksetzen unvollständig: {0} konnte nicht gelöscht werden."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "Prüfe den Speicherordner und setze dann erneut zurück."
+
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"
 msgstr "benötigt den Vulkan-Renderer"
@@ -611,6 +637,10 @@ msgstr "kann nicht geöffnet werden"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "kein Payload/<name>.app darin – keine iOS-App"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "keine iOS-App"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1158,6 +1188,10 @@ msgstr "Jetzt importieren?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "Import fehlgeschlagen: {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "Dateiauswahl kann nicht geöffnet werden: {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

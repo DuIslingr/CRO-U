@@ -39,7 +39,7 @@ public:
     // The line box (ascent and descent in ems, descent negative) the glyphs are placed in, in place of the
     // face's own (hhea) - a face standing in for another keeps the text where the other put it; 0, 0: the face's
     void setLineBox(float ascentEm, float descentEm) {
-        if (ascentEm != boxAscent_ || descentEm != boxDescent_) boxAscent_ = ascentEm, boxDescent_ = descentEm, ++generation_;
+        if (ascentEm != boxAscent_ || descentEm != boxDescent_) boxAscent_ = ascentEm, boxDescent_ = descentEm, generation_ = nextGeneration();
     }
 
 private:
@@ -51,6 +51,7 @@ private:
     std::string path_;
     int faceIndex_ = -1;
     int generation_ = 0;
+    static int nextGeneration(); // (a process-wide count: no two faces or line boxes share a generation)
     mutable int cyrillicOwn_ = -1; // (the face's Cyrillic proportional - 1 -, full-width or missing - 0; -1 not looked at)
     bool cyrillicFromFallback() const;
     bool openFace(int index);

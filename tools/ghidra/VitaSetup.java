@@ -31,8 +31,11 @@ public class VitaSetup extends GhidraScript {
         try (BufferedReader r = new BufferedReader(new FileReader(getScriptArgs()[0]))) {
             r.readLine();
             String line;
-            while ((line = r.readLine()) != null) {
+            for (int n = 2; (line = r.readLine()) != null; ++n) {
                 String[] c = line.split("\t", -1);
+                // (address, name, kind, library, NID: exactly five; a name with a tab would shift the rest)
+                if (c.length != 5 || !java.util.Set.of("import", "import-var", "export", "export-var", "module").contains(c[2]))
+                    throw new IllegalArgumentException("VitaSetup: line " + n + ": not address, name, kind (vita_self.py's), library, NID");
                 long a = Long.parseLong(c[0], 16);
                 String name = c[1], kind = c[2], lib = c[3], nid = c[4];
                 if (kind.equals("import")) {
@@ -41,6 +44,7 @@ public class VitaSetup extends GhidraScript {
                     new DisassembleCommand(at, new AddressSet(at, at.add(15)), true).applyTo(currentProgram);
                     Function f = getFunctionAt(at);
                     if (f == null) f = createFunction(at, name);
+                    if (f == null) { println("VitaSetup: no function made at the import stub " + at + " (" + name + "): skipped"); continue; }
                     Namespace ns = currentProgram.getSymbolTable().getOrCreateNameSpace(
                         currentProgram.getGlobalNamespace(), lib, SourceType.IMPORTED);
                     f.getSymbol().setNameAndNamespace(name, ns, SourceType.IMPORTED);
@@ -54,6 +58,7 @@ public class VitaSetup extends GhidraScript {
                     Function f = getFunctionAt(at);
                     if (f == null) f = createFunction(at, name);
                     else f.setName(name, SourceType.IMPORTED);
+                    if (f == null) println("VitaSetup: no function made at the export " + at + " (" + name + "): entry point only");
                     addEntryPoint(at);
                     ++exports;
                 } else {

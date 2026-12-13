@@ -2,6 +2,7 @@
 #include "game/genes.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <unordered_map>
 
 #include "game/event_vm.hpp"
@@ -85,7 +86,9 @@ int ohmGrowth(const GameState& gs) {
         if (it != gs.items.end() && it->second != 0) v += kStep[i];
     }
     auto it = gs.vars.find(0x28);
-    return v + (it == gs.vars.end() ? 0 : it->second);
+    // (summed wide: a damaged save's var 0x28 near INT32_MAX would overflow; the result saturates)
+    const int64_t sum = int64_t(v) + (it == gs.vars.end() ? 0 : it->second);
+    return int(std::clamp<int64_t>(sum, INT32_MIN, INT32_MAX));
 }
 
 int memberStat(const GameState& gs, int character, int stat, const ItemTable& items, int swap) {

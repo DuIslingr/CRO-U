@@ -12,11 +12,11 @@ void battleSlotsLoaded(LoadedModel& lm, int modelId, bool party, bool six) {
         if (n.rfind("built-in ", 0) == 0) count = std::max(count, SDL_atoi(n.c_str() + 9));
     }
     lm.slotOn.assign(size_t(std::max(count, 1)), 0);
-    const signed char* table = &cr::kBattleAnimTable[0][0];
     const int total = cr::kNumBattleModels * cr::kBattleAnimTableWidth;
     for (int s = 0; s < int(lm.slotOn.size()); ++s) {
-        const int at = modelId * cr::kBattleAnimTableWidth + s;
-        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total && table[at] != 0) || (party && (s == 1 || s == 4 || s == 6 || s == 7)) ||
+        const int at = modelId * cr::kBattleAnimTableWidth + s; // (by row and column: a pointer past row 0 is UB)
+        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total && cr::kBattleAnimTable[at / cr::kBattleAnimTableWidth][at % cr::kBattleAnimTableWidth] != 0) ||
+                               (party && (s == 1 || s == 4 || s == 6 || s == 7)) ||
                                (six && s == 6);
     }
 }
@@ -527,11 +527,13 @@ void drawEffects(App& app, const std::vector<Effect>& list, const cr::Mat4& vp, 
         if (lm.meshes.size() == m.meshes.size()) {
             const bool posed = !m.skeleton.nodes.empty();
             if (posed) cr::computeWorld(m.skeleton, lm.actions.empty() ? nullptr : &lm.actions[0], e.time, lm.world);
+            static const std::vector<cr::Mat4> kUnposed;
+            const std::vector<cr::Mat4>& pose = posed ? lm.world : kUnposed; // (a reference: not a copy per mesh)
             for (size_t i = 0; i < m.meshes.size(); ++i) {
                 float shift[2] = {0, 0}, scale[2] = {1, 1};
                 const bool moves = !noScroll && uvMotion(matOf(i), shift, scale);
                 if (!posed && !moves) continue;
-                cr::skinMesh(m, m.meshes[i], posed ? lm.world : std::vector<cr::Mat4>(), lm.skinned);
+                cr::skinMesh(m, m.meshes[i], pose, lm.skinned);
                 if (moves) { // the texture scrolls (uv * scale + offset)
                     lm.uvScratch = m.meshes[i].uvs;
                     for (size_t k = 0; k + 1 < lm.uvScratch.size(); k += 2) {
@@ -985,7 +987,7 @@ void settleBattle(App& app) {
     }
     rs.count = (most + 1) * 60;
     rs.expTotal = b.rules.expGained * (b.rules.doubleExp ? 2 : 1) * std::max(1, b.rules.expScale); // (Cheats: EXP Multiplier)
-    rs.ozTotal = b.rules.ozGained * (b.rules.doubleOz ? 2 : 1);
+    rs.ozTotal = b.rules.ozTotal(); // (as added to the purse: calc 36 doubles the earnings, not the stolen Oz come back)
     rs.purseTo = app.game.oz;
     rs.shownPurse = float(std::max(0, rs.purseTo - (b.rules.outcome() == 2 ? rs.ozTotal : 0)));
     auto addItem = [&](int item) {
@@ -1142,14 +1144,23 @@ bool battleTopBarred(const App& app, int i) {
 }
 bool battleCommandBarred(const App& app, int i) {
     if (i != 2) return false;
-    for (int n = 21; n <= 47; ++n)
-        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0) return false;
+    for (int n = 21; n <= 47; ++n) // (as the Items list fills: held, and with its battle action)
+        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0 && app.battleActions.get(n + 79)) return false;
     return true;
+}
+
+// Defend's guard pose shows as it is chosen (battleChooseCommand); while the commands are still being
+// chosen it is only that preview - the round's guard comes from battleStartRound and ends with the round.
+// A Defend taken back (its member's command chosen again, or the first page again) stands the member up,
+// or the stale pose stays and keeps a hit from flinching (showHits: no flinch in the guard pose)
+void dropGuardPreview(App& app, int member) {
+    if (App::Battle::Actor* a = battleActor(app, member); a && a->slot == btlui::kSlotGuard) playSlot(app, *a, btlui::kSlotIdle);
 }
 
 void battleChooseTop(App& app, int i) {
     App::Battle& b = app.battle;
     b.topCursor = i;
+    dropGuardPreview(app, 0), dropGuardPreview(app, 1);
     b.cmds[0] = b.cmds[1] = cr::BattleCommand();
     b.pendingItem = b.pendingGene = 0;
     switch (i) {
@@ -1234,6 +1245,7 @@ void battleChooseCommand(App& app, int i) {
     b.cmdCursor[b.rules.pair ? 0 : std::clamp(b.member, 0, 1)] = i;
     cr::BattleCommand& c = b.cmds[b.rules.pair ? 0 : b.member];
     c = cr::BattleCommand();
+    dropGuardPreview(app, b.member); // (Defend again below takes it up again)
     b.pendingItem = 0;
     switch (i) {
     case 0: battleOpenTargets(app, b.rules.attackAction(b.member)); break;
@@ -2888,10 +2900,16 @@ void stepSetPiece(App& app) {
     }
     if (f == 1) setFlash(app, 0, 255, 1000), app.sound.play(0xcb);
     if (f == 22 && b.setPieceStage >= 0 && b.setPieceStage < cr::kNumBattleStages) {
-        unloadLoaded(app, b.stage);
-        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], b.stage, false);
-        readMdlHdRules(b.stage, b.setPieceStage);
-        b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        // the new stage read first: a package missing or unreadable (loadModelFile logs it) keeps the
+        // stage there, not an empty one under the fight - the white goes and the story goes on either way
+        LoadedModel next;
+        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], next, false);
+        if (!next.meshes.empty()) {
+            unloadLoaded(app, b.stage);
+            b.stage = std::move(next);
+            readMdlHdRules(b.stage, b.setPieceStage);
+            b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        }
         setFlash(app, 255, 0, 1000);
     }
     if (f == 44) {

@@ -221,6 +221,7 @@ bool Dlss::evaluate(VkCommandBuffer cmd, const DlssInputs& in) {
         NVSDK_NGX_Handle* h = nullptr;
         if (NVSDK_NGX_FAILED(NGX_VULKAN_CREATE_DLSS_EXT1(device_, cmd, 1, 1, &h, params, &cp)) || !h) {
             problem_ = "DLSS couldn't start at this resolution";
+            sizeFailure_ = true;
             SDL_Log("DLSS: %s (%dx%d -> %dx%d)", problem_.c_str(), in.renderW, in.renderH, in.outW, in.outH);
             return false;
         }

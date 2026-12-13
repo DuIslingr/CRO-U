@@ -92,6 +92,17 @@ bool installDroppedAndroid(const SetupGame& game, const std::string& folder, boo
 // (no archive there, or a translation unpacked already; a game without one): false at once
 bool installDroppedPatch(const SetupGame& game, const std::string& folder, bool quiet = false);
 
+// The Prequel Trilogy's vita/PCSG00457/ can be shared: CR1-U, CRO-U, CR2-U and CR3-U all set theirs up there when their
+// game folders are one (an AppImage's folder, /Applications), each its own folder and program (<dir>/, <dir>.self,
+// <dir>.elf) in it. A setup carries the other games' into its staged PCSG00457.part/ and puts them back if it doesn't
+// take the place, so none is lost (`folder`: the game folder):
+//   vitaUncarry    the other games' parts a setup cut short left in vita/PCSG00457.part/ put back into PCSG00457/ - before
+//                  that is swept (false: not all - the .part is then kept)
+//   vitaHoldsCopy  whether vita/ is there and holds something of this game's - not only a PCSG00457/ without it (the
+//                  other ports' copies)
+bool vitaUncarry(const SetupGame& game, const std::string& folder);
+bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
+
 // whether CRU_SETUP_ANSWERS answers it (a test's run: no windows)
 bool setupScripted();
 
@@ -101,12 +112,13 @@ bool setupScripted();
 std::function<void(const std::string&, double)> progressWindow(const SetupGame& game, const std::string& what);
 
 // An .ipa's Payload/<name>.app unpacked into `folder` (<folder>/<name>.app/); its path in `app`.
-// `progress` (0 .. 1) as it goes
+// `progress` (0 .. 1) as it goes. `accept` (when given) judges the unpacked app before it replaces an earlier
+// one of the same name: refused, the earlier stays and it fails
 bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& app, std::string* error,
-               const std::function<void(double)>& progress = {});
+               const std::function<void(double)>& progress = {}, const std::function<bool(const std::string&)>& accept = {});
 
 // The game's folder from a Vita3K folder (its own, or the pref path its config.yml names: ux0/app/<id>),
 // ux0, the app folder, the game's folder itself or the trilogy's; "" none
-std::string findVitaGame(const std::string& picked, const SetupGame& game);
+std::string findVitaGame(const std::string& picked, const SetupGame& game, int depth = 0);
 
 } // namespace cr

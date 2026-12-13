@@ -75,7 +75,7 @@ RecompLauncher support.
 | File | Platform |
 |---|---|
 | `CRO-U-windows-x64.zip` | Windows 10+ x64 |
-| `CRO-U-macos-universal.zip` | macOS 11+ (Apple silicon and Intel) |
+| `CRO-U-macos-universal.zip` | macOS 11+ (Apple silicon and Intel; Vulkan from macOS 12, OpenGL on 11) |
 | `CRO-U-x86_64.AppImage` / `CRO-U-linux-x86_64.tar.gz` | Linux x86-64 |
 | `CRO-U-android.apk` | Android 7+ |
 | `CRO-U-ios-unsigned.ipa` | iOS / iPadOS 15+ (sideload it) |

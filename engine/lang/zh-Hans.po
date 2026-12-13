@@ -85,6 +85,14 @@ msgid "Graphics"
 msgstr "图形"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "已导入，但无法替换{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "请检查存档文件夹，然后再次导入。"
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr "文本语言"
 
@@ -107,8 +115,13 @@ msgid ""
 msgstr "显示操作提示和状态信息。关闭后隐藏WASD说明；快捷键为F3。"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "导入Vita存档"
+msgid "Choose Archive"
+msgstr "选择压缩包"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+msgstr "选择已解密导出的Vita存档的.zip、.7z或.rar压缩包。现有存档将被备份。"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -118,6 +131,10 @@ msgstr "选择文件夹"
 msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
 msgstr "选择已解密导出的Vita存档。现有存档将被备份。"
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita Saves"
+msgstr "导入Vita存档"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -511,6 +528,14 @@ msgstr "已修复"
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr "原始方式绘制八次偏移副本；修复方式只绘制一次抗锯齿描边。"
 
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr "重置未完成：无法删除{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr "请检查存档文件夹，然后再次重置。"
+
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"
 msgstr "需要Vulkan渲染器"
@@ -587,6 +612,10 @@ msgstr "无法打开"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "其中没有Payload/<name>.app，不是iOS应用"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "不是iOS应用"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1104,6 +1133,10 @@ msgstr "现在导入吗？"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "导入失败：{0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "无法打开文件选择器：{0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

@@ -105,7 +105,9 @@ void pvrtcColours(uint32_t c, uint8_t* a, uint8_t* b) {
         a[0] = expand((c >> 8) & 15, 4);
         a[1] = expand((c >> 4) & 15, 4);
         a[2] = expand((c >> 1) & 7, 3);
-        a[3] = expand((c >> 12) & 7, 3);
+        // (PVRTC1's translucent alpha is 3 bits with a 0 appended - 4 bits, top 14 - as Imagination's reference
+        // decoder (PVRTDecompress) has it: at most 0xEE, not opaque 0xFF)
+        a[3] = expand(((c >> 12) & 7) << 1, 4);
     }
     if (c & 0x80000000u) { // colour B opaque: RGB 555
         b[0] = expand((c >> 26) & 31, 5);
@@ -116,7 +118,7 @@ void pvrtcColours(uint32_t c, uint8_t* a, uint8_t* b) {
         b[0] = expand((c >> 24) & 15, 4);
         b[1] = expand((c >> 20) & 15, 4);
         b[2] = expand((c >> 16) & 15, 4);
-        b[3] = expand((c >> 28) & 7, 3);
+        b[3] = expand(((c >> 28) & 7) << 1, 4);
     }
 }
 
@@ -230,6 +232,10 @@ bool decodeMct(const std::vector<uint8_t>& file, Image& out, MctInfo* info, std:
 
     const int w = mi.width, ht = mi.height, fmt = mi.format;
     if (w <= 0 || ht <= 0) return fail(error, "bad dimensions");
+    // PVRTC is power-of-two only (PowerVR's rule; every shipped one is): decodePvrtc4's block grid and
+    // twiddle index past the blocks pixelBytes counts for any other size
+    if ((fmt == kPvrtcRGBA4 || fmt == kPvrtcRGB4) && ((w & (w - 1)) || (ht & (ht - 1))))
+        return fail(error, "PVRTC texture is not a power of two");
     const size_t pix = pixelBytes(fmt, w, ht);
     if (!pix) return fail(error, "unsupported pixel format");
 

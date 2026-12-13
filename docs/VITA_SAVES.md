@@ -12,6 +12,9 @@ Choose a **decrypted, exported** Vita save folder: either the game's `PCSG` fold
 or the parent folder containing all four games. The game validates the saves and
 asks for confirmation with its own Yes/No controls. No is selected initially.
 Confirm to import, then acknowledge the result and load a slot from the title.
+On Android, which has no folder picker, Omega asks for an archive instead
+(**Choose Archive**): pack the exported folder as a `.zip`, `.7z` or `.rar` and
+pick that. Only its `SAVEDATA####.bin` files are read, wherever they are in the archive.
 No Python installation or separate tool is needed.
 
 Existing files that the import replaces are copied to a new `vita-backup-...`

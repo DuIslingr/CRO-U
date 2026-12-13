@@ -27,13 +27,19 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part/ (an import
+// still being copied, or cut short: its sys.evt there before the rest) and <name>.old/ (the copy it replaces, set aside
+// till the new one is in)
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
     char** names = SDL_GlobDirectory(dir.c_str(), "*", 0, &count);
-    for (int i = 0; names && i < count; ++i)
-        if (isDir(dir + names[i])) out.push_back(withSlash(dir + names[i]));
+    for (int i = 0; names && i < count; ++i) {
+        const std::string n = names[i];
+        if (n.size() >= 5 && n.compare(n.size() - 5, 5, ".part") == 0) continue;
+        if (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0) continue;
+        if (isDir(dir + n)) out.push_back(withSlash(dir + n));
+    }
     SDL_free(names);
     std::sort(out.begin(), out.end());
     return out;
@@ -193,18 +199,25 @@ bool writableDir(const std::string& d) {
     return true;
 }
 // the earlier per-user install's files copied (never moved) into a new portable folder: saves, settings.ini and the rest
-void copyTree(const std::string& from, const std::string& to) {
+// True when every file came across. `skip` (the destination itself, when it lies inside the source - a program
+// kept in the per-user folder) isn't copied into itself over and over
+bool copyTree(const std::string& from, const std::string& to, const std::string& skip) {
     int count = 0;
     char** names = SDL_GlobDirectory(from.c_str(), "*", 0, &count);
+    bool all = names != nullptr;
     for (int k = 0; names && k < count; ++k) {
         const std::string src = from + names[k], dst = to + names[k];
         if (isDir(src)) {
-            SDL_CreateDirectory(dst.c_str());
-            copyTree(withSlash(src), withSlash(dst));
-        } else if (!SDL_CopyFile(src.c_str(), dst.c_str()))
+            if (withSlash(src) == skip) continue;
+            if (!isDir(dst) && !SDL_CreateDirectory(dst.c_str())) all = false;
+            else if (!copyTree(withSlash(src), withSlash(dst), skip)) all = false;
+        } else if (!SDL_CopyFile(src.c_str(), dst.c_str())) {
             SDL_Log("user folder: %s not copied: %s", src.c_str(), SDL_GetError());
+            all = false;
+        }
     }
     SDL_free(names);
+    return all;
 }
 } // namespace
 
@@ -230,11 +243,30 @@ std::string saveDir() {
             if (c.mode == UserDirChoice::Portable) SDL_Log("user folder: %s can't be written - the per-user folder instead", d.c_str());
             return perUserDir();
         }
-        if (!had) { // (a first portable start: an earlier per-user install's saves and settings come along, copied)
+        // (a migration marked while it runs: one cut short - a failed copy, the program stopped - is taken up
+        // again at the next start, and until it completes the per-user folder stays the one in use)
+        const std::string marker = d + ".migrating";
+        if (!had || SDL_GetPathInfo(marker.c_str(), nullptr)) { // (a first portable start: an earlier per-user install's saves and settings come along, copied)
             const std::string old = perUserDir();
             if (isDir(old) && old != d) {
-                copyTree(old, d);
+                SDL_IOStream* m = SDL_IOFromFile(marker.c_str(), "wb");
+                if (!m || !SDL_CloseIO(m)) { // (unmarked, a copy cut short would pass for a whole one next start)
+                    SDL_Log("user folder: %s can't be marked (%s) - the per-user folder for now", marker.c_str(), SDL_GetError());
+                    // (the folder this start made for it - empty - gone again: left, the next start would take it
+                    // for one already set up and copy nothing)
+                    if (!had && !SDL_RemovePath(d.c_str())) SDL_Log("user folder: %s not removed (%s)", d.c_str(), SDL_GetError());
+                    return old;
+                }
+                if (!copyTree(old, d, d)) {
+                    SDL_Log("user folder: %s not fully copied into %s - the per-user folder for now", old.c_str(), d.c_str());
+                    return old;
+                }
                 SDL_Log("user folder: %s, the files of %s copied in", d.c_str(), old.c_str());
+            }
+            // (a marker left would copy the older per-user files over the portable folder's newer ones next start)
+            if (!SDL_RemovePath(marker.c_str()) && SDL_GetPathInfo(marker.c_str(), nullptr)) {
+                SDL_Log("user folder: %s can't be removed (%s) - the per-user folder for now", marker.c_str(), SDL_GetError());
+                return isDir(old) ? old : perUserDir();
             }
         }
         return d;

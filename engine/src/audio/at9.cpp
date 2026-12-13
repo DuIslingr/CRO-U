@@ -123,7 +123,10 @@ bool decodeAt9(const std::vector<uint8_t>& file, std::vector<int16_t>& pcm, int&
     if (!dec.open(f)) { if (error) *error = "no ATRAC9 decoder"; return false; }
     rate = f.rate, channels = f.channels;
     pcm.clear();
-    pcm.reserve(size_t(f.samples + f.delay) * size_t(f.channels));
+    // (the 'fact' counts are the file's word: reserve no more than its superframes can decode to)
+    if (f.delay < 0 || f.samples < 0) { if (error) *error = "bad sample count"; return false; }
+    const uint64_t capacity = uint64_t(dec.superframes()) * uint64_t(dec.superframeSamples());
+    pcm.reserve(size_t(std::min<uint64_t>(uint64_t(f.samples) + uint64_t(f.delay), capacity)) * size_t(f.channels));
     std::vector<int16_t> block;
     for (size_t i = 0; i < dec.superframes() && int64_t(pcm.size()) < (f.samples + f.delay) * f.channels; ++i) {
         if (!dec.decode(i, block)) break;

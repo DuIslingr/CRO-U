@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -32,6 +33,11 @@ using Bag = std::map<int, int>;
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+// A path's UTF-8 bytes as std::string (u8string() is std::u8string from C++20 on)
+inline std::string utf8(const fs::path& p) {
+    const auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
 struct Plan {
     std::map<std::string, std::string> files;
     std::vector<std::string> warnings;
@@ -46,7 +52,7 @@ struct Plan {
 inline Bytes read(const fs::path &p) {
     std::ifstream f(p, std::ios::binary | std::ios::ate);
     if (!f)
-        throw Error("Cannot read " + p.filename().u8string());
+        throw Error("Cannot read " + utf8(p.filename()));
     const auto n = f.tellg();
     if (n < 0 || n > 16 * 1024 * 1024)
         throw Error("Invalid save file size.");
@@ -87,9 +93,9 @@ inline uint16_t crc(const Bytes &b) {
 inline Bytes binary(const fs::path &p, size_t size) {
     Bytes b = read(p);
     if (b.size() != size || u16(b, 2) != 0x3f6)
-        throw Error(p.filename().u8string() + ": wrong size or version.");
+        throw Error(utf8(p.filename()) + ": wrong size or version.");
     if (u16(b, 0) != crc(b))
-        throw Error(p.filename().u8string() + ": checksum mismatch.");
+        throw Error(utf8(p.filename()) + ": checksum mismatch.");
     return b;
 }
 inline std::ostringstream text() {
@@ -157,7 +163,11 @@ inline std::vector<std::string> party(const Bytes &b, size_t base, int count, bo
             o << ' ' << u16(b, p + 0x30 + size_t(i) * 2);
         const int n = std::max(level - 20, 0);
         const int grow = omega ? n : n * (n + 1) / 2;
-        o << ' ' << i32(b, p + 0xc) - grow * 10;
+        // (in 64 bits: a save's stat near INT_MIN less the growth would overflow an int)
+        const int64_t hp = int64_t(i32(b, p + 0xc)) - int64_t(grow) * 10;
+        if (hp < std::numeric_limits<int32_t>::min())
+            throw Error("Invalid character stat.");
+        o << ' ' << hp;
         for (int offset : {0x16, 0x1c, 0x20, 0x24, 0x28})
             o << ' ' << int(u16(b, p + size_t(offset))) - grow;
         result.push_back(o.str());
@@ -688,10 +698,14 @@ inline std::string thirdGame(const Json &d) {
             throw Error("Invalid player name.");
         o << "cr3name " << p.first << ' ' << s << '\n';
     }
-    Bag counts;
+    std::map<int, int64_t> counts; // (summed wide, each total checked against the save's int below)
     for (const Json &item : d["items"].array) {
-        int master = int(item["masterId"].n()), cat = master / 100000;
-        counts[master] += int(item["count"].n());
+        const int64_t id = item["masterId"].n(), count = item["count"].n();
+        if (id < 0 || id > std::numeric_limits<int>::max() || count < std::numeric_limits<int>::min() ||
+            count > std::numeric_limits<int>::max())
+            throw Error("Invalid item.");
+        const int master = int(id), cat = master / 100000;
+        counts[master] += count;
         const std::string tag = item["tag"].s();
         if (cat >= 1 && cat <= 3)
             for (int ch = 1; ch <= 6; ++ch)
@@ -703,9 +717,12 @@ inline std::string thirdGame(const Json &d) {
         if (item["enforceRemain"].n() > 0)
             o << "cr3attach " << master << ' ' << item["enforceItem"].n() << ' ' << item["enforceRemain"].n() << '\n';
     }
-    for (const auto &[id, n] : counts)
+    for (const auto &[id, n] : counts) {
+        if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max())
+            throw Error("Invalid item count.");
         if (n)
             o << "cr3item " << id << ' ' << n << '\n';
+    }
     int uid = 0;
     for (int stock = 0; stock < 2; ++stock)
         for (const Json &g : d[stock ? "geneStocks" : "genes"].array) {
@@ -730,7 +747,11 @@ inline std::string thirdGame(const Json &d) {
       << d["usedGP"].n() << ' ' << d["geneStock"].n() << "\ncr3days 0 " << d["vipDays"].n() << ' ' << d["vipTrial"].n()
       << ' ' << d["lastTime"].n() << ' ' << d["cheer"].n() << '\n';
     for (const Json &s : d["itemsheets"].array) {
-        o << "cr3sheet " << s["_id"].s() << ' ' << s["full"].n() << " 0 1 " << s["items"].array.size();
+        // (one token: a space or line break in it would split or add save records)
+        const std::string id = s["_id"].s();
+        if (id.empty() || id.find_first_of(std::string(" \t\r\n\0", 5)) != std::string::npos)
+            throw Error("Invalid item sheet.");
+        o << "cr3sheet " << id << ' ' << s["full"].n() << " 0 1 " << s["items"].array.size();
         for (const Json &v : s["items"].array)
             o << ' ' << v.n() << ' ' << (v.n() > 0);
         o << '\n';
@@ -883,7 +904,7 @@ inline std::string install(const Plan &plan, const std::string &destination) {
     std::vector<std::string> written;
     try {
         for (const auto &[name, data] : plan.files) {
-            if (fs::path(name).filename().u8string() != name)
+            if (utf8(fs::path(name).filename()) != name)
                 throw Error("Invalid output filename.");
             write(stage / fs::u8path(name), data);
             if (fs::exists(dest / fs::u8path(name)))
@@ -903,15 +924,26 @@ inline std::string install(const Plan &plan, const std::string &destination) {
             fs::rename(stage / fs::u8path(name), target);
         }
         fs::remove_all(stage);
-        return existing.empty() ? std::string() : backup.u8string();
+        return existing.empty() ? std::string() : utf8(backup);
     } catch (...) {
         bool restored = true;
         for (const auto &name : written)
             try {
                 auto target = dest / fs::u8path(name);
-                if (existing.count(name))
-                    fs::copy_file(backup / fs::u8path(name), target, fs::copy_options::overwrite_existing);
-                else
+                if (existing.count(name)) {
+                    // (copied into the import's own staging folder - same disk, nothing of the player's there -,
+                    // then renamed over: a copy failing halfway leaves the live file as it was, not half a save;
+                    // the backup stays either way)
+                    const auto temporary = stage / fs::u8path(".restore-" + name);
+                    try {
+                        fs::copy_file(backup / fs::u8path(name), temporary, fs::copy_options::overwrite_existing);
+                        fs::rename(temporary, target);
+                    } catch (...) {
+                        std::error_code ignored;
+                        fs::remove(temporary, ignored);
+                        throw;
+                    }
+                } else
                     fs::remove(target);
             } catch (...) {
                 restored = false;
@@ -919,7 +951,7 @@ inline std::string install(const Plan &plan, const std::string &destination) {
         std::error_code ignored;
         fs::remove_all(stage, ignored);
         if (!restored)
-            throw Error("Import failed. Restore your previous saves from " + backup.u8string());
+            throw Error("Import failed. Restore your previous saves from " + utf8(backup));
         throw;
     }
 }

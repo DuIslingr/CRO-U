@@ -192,7 +192,7 @@ uint32_t EventFile::sceneOffset(int n) const {
     if (n < 1 || !rd(data_, sec_[6], first) || first <= sec_[6] || sec_[6] + 4 * size_t(n) > first ||
         !rd(data_, sec_[6] + 4 * size_t(n - 1), off))
         return 0;
-    return off + 8 <= data_.size() ? off : 0;
+    return size_t(off) + 8 <= data_.size() ? off : 0; // (size_t: off + 8 wrapped for 0xFFFFFFFC)
 }
 
 std::vector<FieldNpc> EventFile::npcs(int mapNumber) const {

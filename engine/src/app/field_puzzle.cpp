@@ -390,6 +390,8 @@ bool performWarp(App& app, const cr::WarpRequest& wIn, int fromEvent) {
                                      w.angleDegrees = app.walker.heading * 180.0f / 3.14159265f;
     if (w.map != app.mapNumber || area != app.area || again || reloads) {
         showMap(app, int(it - app.maps.begin()), w.map, area);
+        if (app.mapNumber != w.map || (area >= 0 && app.area != area)) return false; // (its collision file unread: the
+        // destination never loaded - the leader not put at its place on the old floor, the warp not reported as made)
         // FieldScene::onLoading calls SetMask2(1): retain the outgoing mask's
         // colour and reveal the loaded field over 500 ms. Area-changing scripts
         // end at Warp and rely on this, notably puzzle crystals' white-out.
@@ -423,6 +425,7 @@ bool performWarp(App& app, const cr::WarpRequest& wIn, int fromEvent) {
     app.fieldLoad[0] = w.pos[0], app.fieldLoad[1] = w.pos[1], app.fieldLoad[2] = w.pos[2];
     app.fieldLoad[3] = w.angleDegrees * 3.14159265f / 180.0f, app.fieldLoadSet = true;
     app.walker.pos = p;
+    app.between.cut = true; // (a short warp too is a cut, not a slide: the step recorder can't tell it from a walk)
     if (moved) app.walker.heading = w.angleDegrees * 3.14159265f / 180.0f; // FieldPCCtrl::reset: DegToRad
     app.walker.gait = cr::Gait::Stand;
     // (lastKick as it was - the warping box's id: a box of another id where he lands kicks once the
@@ -2569,7 +2572,8 @@ bool cleared(const App& app) { return app.puzzle.stage >= 0 && app.game.flag(300
 int* cellSlot(App& app, int layer, int r, int c) {
     const cr::PuzzleStage* st = stage(app);
     if (!st || layer < 0 || layer > 2 || r < 0 || c < 0 || r >= st->rows || c >= st->cols) return nullptr;
-    return &app.puzzle.grid[size_t((layer * st->rows + r) * st->cols + c)];
+    const size_t at = size_t((layer * st->rows + r) * st->cols + c);
+    return at < app.puzzle.grid.size() ? &app.puzzle.grid[at] : nullptr; // (a cleared room has no grid: enter stops short)
 }
 
 int objectAt(App& app, int layer, int r, int c) {
@@ -3097,6 +3101,8 @@ void pkDetect(App& app) {
 void toughTap(App& app, int t) {
     App::Puzzle& pz = app.puzzle;
     if (pz.busy || t < 0 || t >= int(pz.objs.size())) return;
+    for (const App::Puzzle::Obj& b : pz.objs) // (a tap not yet stepped: the original takes one a frame, its change at
+        if (b.hit) return;                    //  once - a second before stepTough would cost ESP for nothing)
     App::Puzzle::Obj& o = pz.objs[size_t(t)];
     int pr, pc;
     if ((o.type != cr::kTypeFragile && o.type != cr::kTypeRed && o.type != cr::kTypeBlue) || !o.shown ||
@@ -3896,6 +3902,7 @@ void betweenRecord(App& app, int side) {
     b.eye[side] = app.cam.eye, b.target[side] = app.cam.target;
     b.scroll[side][0] = app.scroll.offX, b.scroll[side][1] = app.scroll.offY;
     if (side == 0) {
+        b.cut = false;
         b.npcs.clear();
         for (const App::NpcDraw& d : app.npcDraws) {
             App::Between::Npc n;
@@ -3938,12 +3945,12 @@ float lerpAngle(float a, float b, float k) {
     return a + d * k;
 }
 
-// The leader as a frame between steps shows it (a step's warp - further than it can walk - is
-// shown at once)
+// The leader as a frame between steps shows it (a step's warp - marked, or further than it can walk
+// - is shown at once)
 cr::FieldWalker shownWalker(const App& app) {
     cr::FieldWalker w = app.walker;
     const App::Between& b = app.between;
-    if (!b.valid || !same(w.pos, b.walker[1]) || w.heading != b.heading[1]) return w;
+    if (!b.valid || b.cut || !same(w.pos, b.walker[1]) || w.heading != b.heading[1]) return w;
     const cr::Vec3 d = b.walker[1] - b.walker[0];
     if (cr::dot(d, d) > 40.0f * 40.0f) return w;
     const float k = betweenK(app);
@@ -3998,7 +4005,18 @@ void shownScroll(const App& app, float& x, float& y) {
 }
 
 void updatePlayer(App& app, float dt, float camYaw) {
-    if (!app.havePlayer) return;
+    constexpr float kStep = 1.0f / kFramesPerSecond;
+    if (!app.havePlayer) { // (no leader - P, or no floor for one: the field's clock runs all the same - its scripts, fades
+        app.walkClock += dt; //  and Options' Return to Title count down in stepEvents, which otherwise never ran)
+        while (app.walkClock >= kStep && !app.havePlayer) {
+            app.walkClock -= kStep;
+            BetweenStep between(app);
+            stepEvents(app);
+            if (app.battle.active) break;
+        }
+        app.between.alpha = app.walkClock / kStep;
+        return;
+    }
     const bool* keys = SDL_GetKeyboardState(nullptr);
     // A running script, its dialogue box or item window hold the player in place
     // (Android: FieldScene::onUpdate does nothing while isAchievementDraw - the banner holds the field)
@@ -4044,7 +4062,6 @@ void updatePlayer(App& app, float dt, float camYaw) {
         if (SDL_sscanf(w, "%f,%f", &sx, &sy) != 2) sx = sy = 0;                              //  CR_CAPTURE_RUN too: running)
         else if (SDL_getenv("CR_CAPTURE_RUN")) run = true;
     }
-    constexpr float kStep = 1.0f / kFramesPerSecond;
     app.walkClock += dt;
     while (app.walkClock >= kStep) {
         app.walkClock -= kStep;

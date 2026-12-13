@@ -31,10 +31,14 @@ FetchContent_MakeAvailable(SDL3)
 # Core library: everything that is not the app entry point, so tools can reuse it.
 # The port's own interface text in other languages (platform/ui_text.hpp): lang/<code>.po built in
 file(GLOB UI_TEXT_CATALOGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/lang/*.po)
+# (the list itself, rewritten only when a catalog comes or goes: a removed one - or one added with an older
+# timestamp - makes nothing newer than the output otherwise)
+string(REPLACE ";" "\n" CR_UI_TEXT_LIST "${UI_TEXT_CATALOGS}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.list CONTENT "${CR_UI_TEXT_LIST}\n" @ONLY)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
     COMMAND ${CMAKE_COMMAND} -DLANG_DIR=${CMAKE_CURRENT_SOURCE_DIR}/lang -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_lang.cmake
-    DEPENDS ${UI_TEXT_CATALOGS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_lang.cmake
+    DEPENDS ${UI_TEXT_CATALOGS} ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.list ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_lang.cmake
     COMMENT "Interface text catalogs (lang/*.po)")
 
 add_library(crcore STATIC
@@ -91,7 +95,7 @@ if(NOT CR_BUNDLED_FAAD2)
         pkg_check_modules(FAAD2 QUIET IMPORTED_TARGET faad2)
     endif()
 endif()
-if(FAAD2_FOUND)
+if(FAAD2_FOUND AND NOT CR_BUNDLED_FAAD2) # (FAAD2_FOUND stays in the cache from an earlier configure; its target doesn't)
     target_link_libraries(crcore PUBLIC PkgConfig::FAAD2)
     target_compile_definitions(crcore PUBLIC CR_HAVE_FAAD2=1)
     message(STATUS "Music: FAAD2 ${FAAD2_VERSION} (system)")
@@ -208,6 +212,7 @@ set(GAME_SOURCES
     src/app/explore.cpp
     src/platform/paths.cpp
     src/platform/setup.cpp
+    src/platform/vita_import_archive.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
     src/gfx/gl_device.cpp
@@ -255,7 +260,12 @@ endif()
 if(NOT Vulkan_FOUND AND MINGW AND CMAKE_CROSSCOMPILING)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/mingw-vulkan.cmake) # (llvm-mingw: no Vulkan SDK)
 endif()
-find_program(GLSLC glslc HINTS ${Vulkan_GLSLC_EXECUTABLE})
+# (HINTS takes folders: FindVulkan's glslc by its own folder, for one outside PATH)
+set(CR_GLSLC_HINT)
+if(Vulkan_GLSLC_EXECUTABLE)
+    get_filename_component(CR_GLSLC_HINT "${Vulkan_GLSLC_EXECUTABLE}" DIRECTORY)
+endif()
+find_program(GLSLC glslc HINTS ${CR_GLSLC_HINT})
 set(CR_VULKAN OFF)
 if(Vulkan_FOUND AND GLSLC AND NOT ANDROID) # (Android: GLES 3; iOS: MoltenVK, GLES 3 the fallback)
     set(CR_VULKAN ON)
@@ -423,8 +433,12 @@ if(NOT LibArchive_FOUND AND CR_FETCH_DEPS)
         endforeach()
     endif()
 # (7z's LZMA - a Vita dump may be one -: the system's liblzma, else xz's built here)
-find_package(LibLZMA QUIET)
-if(NOT LIBLZMA_FOUND)
+# (once xz's is in use the LIBLZMA_* cache entries below would make find_package report a system liblzma and the
+# liblzma target - made by FetchContent - wouldn't exist: CR_LIBLZMA_BUILT keeps to the built one, made every time)
+if(NOT CR_LIBLZMA_BUILT)
+    find_package(LibLZMA QUIET)
+endif()
+if(NOT LIBLZMA_FOUND OR CR_LIBLZMA_BUILT)
     foreach(off XZ_TOOL_XZ XZ_TOOL_XZDEC XZ_TOOL_LZMADEC XZ_TOOL_LZMAINFO XZ_TOOL_SCRIPTS XZ_TOOL_SYMLINKS XZ_TOOL_SYMLINKS_LZMA XZ_NLS XZ_DOXYGEN BUILD_TESTING)
         set(${off} OFF CACHE BOOL "" FORCE)
     endforeach()
@@ -437,6 +451,7 @@ if(NOT LIBLZMA_FOUND)
     foreach(have LIBLZMA_HAS_AUTO_DECODER LIBLZMA_HAS_EASY_ENCODER LIBLZMA_HAS_LZMA_PRESET)
         set(${have} TRUE CACHE INTERNAL "")
     endforeach()
+    set(CR_LIBLZMA_BUILT ON CACHE INTERNAL "liblzma: xz's, built here (no system one at the first configure)")
 endif()
     FetchContent_Declare(libarchive GIT_REPOSITORY https://github.com/libarchive/libarchive.git GIT_TAG v3.8.11 GIT_SHALLOW TRUE ${CR_FETCH_EXCLUDE})
     FetchContent_MakeAvailable(libarchive)
@@ -460,9 +475,19 @@ if(NOT ANDROID AND NOT IOS)
     add_executable(font-outline-tests tools/font_outline_test.cpp)
     target_include_directories(font-outline-tests PRIVATE src)
     add_test(NAME font-outline COMMAND font-outline-tests)
-    add_executable(vita-import-tests tools/vita_import_test.cpp)
+    add_executable(vita-import-tests tools/vita_import_test.cpp src/platform/vita_import_archive.cpp)
     target_link_libraries(vita-import-tests PRIVATE crcore SDL3::SDL3)
+    if(LibArchive_FOUND) # (an export's archive: Android's import, here its unpacking checked)
+        target_link_libraries(vita-import-tests PRIVATE LibArchive::LibArchive)
+        target_compile_definitions(vita-import-tests PRIVATE CR_HAVE_LIBARCHIVE=1)
+    endif()
     add_test(NAME vita-import COMMAND vita-import-tests)
+    # (setup.cpp: the game's own; the trilogy's shared vita/PCSG00457/ - the other ports' parts kept)
+    add_executable(vita-shared-tests tools/vita_shared_test.cpp src/platform/setup.cpp)
+    target_include_directories(vita-shared-tests PRIVATE src)
+    target_link_libraries(vita-shared-tests PRIVATE crcore SDL3::SDL3)
+    target_compile_definitions(vita-shared-tests PRIVATE CR_HAVE_VITA_DECRYPT=1) # (as the game's: assets/vita_pfs, crypto/ in crcore)
+    add_test(NAME vita-shared COMMAND vita-shared-tests)
     add_executable(vita-pfs-tests tools/vita_pfs_test.cpp)
     target_include_directories(vita-pfs-tests PRIVATE src)
     target_link_libraries(vita-pfs-tests PRIVATE crcore)

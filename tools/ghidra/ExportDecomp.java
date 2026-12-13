@@ -4,6 +4,7 @@
 //@category ChaosRings
 
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintWriter;
 
 import ghidra.app.decompiler.DecompInterface;
@@ -29,8 +30,10 @@ public class ExportDecomp extends GhidraScript {
         if (!ifc.openProgram(currentProgram)) throw new Exception("decompiler: " + ifc.getLastMessage());
 
         int total = currentProgram.getFunctionManager().getFunctionCount(), done = 0, failed = 0;
-        try (PrintWriter c = new PrintWriter(new File(out, "decomp.c"), "UTF-8");
-             PrintWriter t = new PrintWriter(new File(out, "functions.tsv"), "UTF-8")) {
+        // (PrintWriter keeps its write / flush / close errors to itself: checked after closing, below)
+        PrintWriter c = new PrintWriter(new File(out, "decomp.c"), "UTF-8");
+        PrintWriter t = new PrintWriter(new File(out, "functions.tsv"), "UTF-8");
+        try {
             c.printf("// %s: Ghidra %s decompilation, %d functions%n%n", currentProgram.getName(),
                      getGhidraVersion(), total);
             t.println("entry\tsize\tname\tthunk\tcalls");
@@ -56,8 +59,12 @@ public class ExportDecomp extends GhidraScript {
                 if (++done % 500 == 0) println(String.format("decompiled %d / %d", done, total));
             }
         } finally {
+            c.close();
+            t.close();
             ifc.dispose();
         }
+        if (c.checkError()) throw new IOException("ExportDecomp: writing " + new File(out, "decomp.c") + " failed");
+        if (t.checkError()) throw new IOException("ExportDecomp: writing " + new File(out, "functions.tsv") + " failed");
         println(String.format("ExportDecomp: %d functions decompiled, %d failed -> %s", done, failed, out));
     }
 }

@@ -43,6 +43,8 @@ public:
     bool needsResize(int renderW, int renderH, int outW, int outH) const;
     bool resize(int renderW, int renderH, int outW, int outH);
     void dispatch(VkCommandBuffer cmd, int slot, const Fsr3Inputs& in);
+    // The frame it was recorded into was refused: its first-run set-up and the LUT upload never ran - done again
+    void submitLost() { firstExecution_ = true, lutUploaded_ = false; }
 
     static int jitterPhaseCount(int renderW, int outW);
     static void jitter(int index, int phaseCount, float& x, float& y);

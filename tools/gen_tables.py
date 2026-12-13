@@ -9,6 +9,7 @@ symbol, so nothing here hard-codes an address:
                                    _btlcplname and _btlflrname, as the game's own index does:
                                    the story scenes' boss and party models sit there
   - Tex2d / read_img_set images    _mctname     (base names: chk_hd_name picks _ipad / _hd)
+  - fields' alpha models           _stgalphaname (fldread_prc's model slot 0)
   - LoadAct action files           _actfilename
   - battle stages / models         _btlflrname, _btlcplname
   - battle formations / positions  _btl_init_index, _btlinitpos
@@ -20,6 +21,7 @@ Only file names and numbers are copied.
 
 usage: gen_tables.py <ChaosRingsOmegaHDeng (1.0.0) binary> <output dir: engine/src/game>
 """
+import os
 import struct
 import sys
 
@@ -40,7 +42,8 @@ def main():
 
     def rd(addr, n):
         for vm, fo, fsz in segs:
-            if vm <= addr and addr + n <= vm + fsz:
+            # (within the file too: a cut-short binary's slice would come back short - cstr's b"" forever)
+            if vm <= addr and addr + n <= vm + fsz and fo + addr - vm + n <= len(data):
                 return data[fo + addr - vm:fo + addr - vm + n]
         raise ValueError(hex(addr))
 
@@ -91,6 +94,7 @@ def main():
     btl_stages = names("_btlflrname")
     npc_models = names("_objname", len(objects) + len(btl_models) + len(btl_stages))  # read on, as npc_setup
     images = names("_mctname")
+    alpha_models = names("_stgalphaname")
     act_files = names("_actfilename")
     formation = find("_btl_init_index")
     formation_codes = [s16(formation + 2 * i) for i in range(size(formation) // 2)]
@@ -150,6 +154,7 @@ def main():
     cpp += strings("kMapCollisionFile", "kNumMaps", maps, 6)
     cpp += strings("kNpcModelFile", "kNumNpcModels", npc_models, 6)
     cpp += strings("kTex2dImage", "kNumTex2dImages", images, 5)
+    cpp += strings("kStageAlphaModel", "kNumStageAlphaModels", alpha_models, 8)
     cpp += strings("kActionFile", "kNumActionFiles", act_files, 6)
     cpp += strings("kBattleStageFile", "kNumBattleStages", btl_stages, 6)
     cpp += strings("kBattleModelFile", "kNumBattleModels", btl_models, 6)
@@ -174,7 +179,7 @@ def main():
             "const short kFootstepFrameRun[kNumFootstepSets][2] = {" + ", ".join("{%d, %d}" % tuple(r) for r in step_run) + "};",
             "const short kFootstepFrameWalk[kNumFootstepSets][2] = {" + ", ".join("{%d, %d}" % tuple(r) for r in step_walk) + "};",
             f"const short kFootstepSound[{len(step_se)}][3] = {{" + ", ".join("{%d, %d, %d}" % tuple(t) for t in step_se) + "};",
-            "", "const signed char kBattleAnimTable[kNumBattleModels][17] = {"]
+            "", "const signed char kBattleAnimTable[kNumBattleModels][kBattleAnimTableWidth] = {"]
     for i in range(0, len(anm_rows), 4):
         cpp.append("    " + ", ".join("{" + ", ".join(map(str, r)) + "}" for r in anm_rows[i:i + 4]) + ",")
     cpp += ["};", "", "} // namespace cr", ""]
@@ -207,6 +212,10 @@ extern const char* const kNpcModelFile[kNumNpcModels]; // NPC table model index 
 // Tex2d / read_img_set image number -> texture base name: chk_hd_name loads <base>_ipad.mct on an
 // iPad when there is one, else <base>_hd.mct, else the name itself
 extern const char* const kTex2dImage[kNumTex2dImages];
+// _stgalphaname (0xe2760, the same in 1.0.0): a stage record's +0x40 -> the field's alpha model (the
+// occluders fldread_prc loads into model slot 0); -1 none
+constexpr int kNumStageAlphaModels = {len(alpha_models)};
+extern const char* const kStageAlphaModel[kNumStageAlphaModels];
 extern const char* const kActionFile[kNumActionFiles];  // LoadAct action number -> .mca file
 // Battles: encounter stage number -> stage model; monster model number -> battle model package
 extern const char* const kBattleStageFile[kNumBattleStages];
@@ -236,12 +245,18 @@ extern const short kFootstepFrameWalk[kNumFootstepSets][2];
 extern const short kFootstepSound[{len(step_se)}][3];
 // _btlanmtbl, per battle model: [0..14] its action slots read from the package (1) or shared,
 // [15] the species (plate item 481 + it, the dying cry, the announce name), [16] a boss's last act
-extern const signed char kBattleAnimTable[kNumBattleModels][17];
+constexpr int kBattleAnimTableWidth = 17;
+extern const signed char kBattleAnimTable[kNumBattleModels][kBattleAnimTableWidth]; // _btlanmtbl
 
 }} // namespace cr
 """
-    open(out_dir + "/stage_tables.cpp", "w").write("\n".join(cpp))
-    open(out_dir + "/stage_tables.hpp", "w").write(hpp)
+    # (both written whole beside the targets first, then swapped in: never one new file with the other old)
+    outs = [(out_dir + "/stage_tables.cpp", "\n".join(cpp)), (out_dir + "/stage_tables.hpp", hpp)]
+    for path, text in outs:
+        with open(path + ".tmp", "w", newline="\n") as fh:
+            fh.write(text)
+    for path, _ in outs:
+        os.replace(path + ".tmp", path)
     print(f"wrote {out_dir}/stage_tables.{{hpp,cpp}}: {areas} areas, {len(maps)} maps, {len(npc_models)} NPC models "
           f"({len(objects)} own), {len(images)} images, {len(act_files)} action files, {len(btl_stages)} battle stages, "
           f"{len(btl_models)} battle models, {len(menu_pictures)} + {len(out_pictures)} menu pictures, {formations} formations, "

@@ -96,12 +96,16 @@ unsigned compile(unsigned type, const char* body) {
     const std::string src = std::string(gl::shaderHeader()) + body;
     const char* p = src.c_str();
     const unsigned s = gl::CreateShader(type);
+    if (!s) { // (no object: its log can't be asked for)
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "shader creation failed");
+        return 0;
+    }
     gl::ShaderSource(s, 1, &p, nullptr);
     gl::CompileShader(s);
     GLint ok = 0;
     gl::GetShaderiv(s, GL_COMPILE_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = "";
         gl::GetShaderInfoLog(s, sizeof log, nullptr, log);
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "shader compile failed: %s", log);
         gl::DeleteShader(s);
@@ -113,8 +117,18 @@ unsigned compile(unsigned type, const char* body) {
 unsigned link(const char* vsBody, const char* fsBody) {
     const unsigned vs = compile(GL_VERTEX_SHADER, vsBody);
     const unsigned fs = compile(GL_FRAGMENT_SHADER, fsBody);
-    if (!vs || !fs) return 0;
+    if (!vs || !fs) { // (the one that compiled goes too: a context recovery that fails here keeps its context)
+        if (vs) gl::DeleteShader(vs);
+        if (fs) gl::DeleteShader(fs);
+        return 0;
+    }
     const unsigned p = gl::CreateProgram();
+    if (!p) {
+        SDL_LogError(SDL_LOG_CATEGORY_RENDER, "program creation failed");
+        gl::DeleteShader(vs);
+        gl::DeleteShader(fs);
+        return 0;
+    }
     gl::AttachShader(p, vs);
     gl::AttachShader(p, fs);
     gl::LinkProgram(p);
@@ -123,7 +137,7 @@ unsigned link(const char* vsBody, const char* fsBody) {
     GLint ok = 0;
     gl::GetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = "";
         gl::GetProgramInfoLog(p, sizeof log, nullptr, log);
         SDL_LogError(SDL_LOG_CATEGORY_RENDER, "program link failed: %s", log);
         gl::DeleteProgram(p);
@@ -369,7 +383,7 @@ public:
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                               mips ? (st.minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR)
                                    : st.minLinear ? GL_LINEAR : GL_NEAREST);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear ? GL_LINEAR : GL_NEAREST);
+            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter(mips, st.magLinear));
         }
         gl::ActiveTexture(GL_TEXTURE0);
         const bool textured = tex && tex->id;
@@ -382,7 +396,7 @@ public:
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
                               mips ? (st.minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR)
                                    : st.minLinear ? GL_LINEAR : GL_NEAREST);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, st.magLinear ? GL_LINEAR : GL_NEAREST);
+            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter(mips, st.magLinear));
         }
         if (st.blend) {
             gl::Enable(GL_BLEND);
@@ -545,6 +559,11 @@ private:
         gl::BindTexture(GL_TEXTURE_2D, id);
         if (maxAnisotropy() > 1) gl::TexParameteri(GL_TEXTURE_2D, 0x84FE, std::clamp(filtering_.anisotropy, 1, maxAnisotropy()));
         gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filtering_.sharp ? GL_NEAREST : GL_LINEAR);
+    }
+    // A mesh texture's magnification: Sharp's nearest texel for the mipmapped (world) ones, as filter()
+    // sets and the Vulkan samplers have it - the per-draw filter overwrote it - else the material's
+    GLint magFilter(bool mips, bool magLinear) const {
+        return (mips && filtering_.sharp) || !magLinear ? GL_NEAREST : GL_LINEAR;
     }
     int anisoLimit_ = -1;
     Texture white_;

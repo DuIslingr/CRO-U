@@ -39,7 +39,8 @@ int main() {
         check(set && restored && failed && read(path)=="new complete save","short write preserves the previous save");
     } else check(false,"query short-write limit");
 #endif
-    check(crstorage::replaceFile(path.u8string(),"",&error) && read(path).empty(),"intentional empty continue file is supported");
+    check(crstorage::replaceFile(path.u8string(),"",&error) && fs::is_regular_file(path) && std::ifstream(path,std::ios::binary).is_open() &&
+          read(path).empty(),"intentional empty continue file is supported"); // (read() gives "" for a missing file too)
     for (const auto& e : fs::directory_iterator(root))
         check(e.path().filename().u8string().rfind(".cr-save-",0)!=0,"staging directory cleaned after success and failure");
     fs::remove(path);

@@ -122,13 +122,16 @@ float truncAbs(float v) {
 
 Vec3 vec(const float* v) { return {v[0], v[1], v[2]}; }
 
-// checkInsidePolygon (0x336c4): n . (edge_i x (p - v_i)) never changes sign from one edge to the next
+// checkInsidePolygon (0x336c4): n . (edge_i x (p - v_i)) never changes sign from one edge to the next.
+// (The original compares neighbours only, so a quad's + 0 - 0 - the point where a trapezoid's sloping
+// sides meet beyond it - passed as inside: any + with any - is outside; zeroes, the boundary, stay in)
 bool insidePolygon(Vec3 p, const Vec3* v, const Vec3* e, int count, Vec3 n) {
-    float s[4];
-    for (int i = 0; i < count; ++i) s[i] = dot(n, cross(e[i], p - v[i]));
-    for (int i = 0; i < count; ++i)
-        if (s[i] * s[(i + 1) % count] < 0) return false;
-    return true;
+    bool pos = false, neg = false;
+    for (int i = 0; i < count; ++i) {
+        const float s = dot(n, cross(e[i], p - v[i]));
+        pos |= s > 0, neg |= s < 0;
+    }
+    return !(pos && neg);
 }
 
 // checkHitLineToSphere (0x35800): the point of the edge nearest the centre (written while it lies on
@@ -421,6 +424,12 @@ float checkWalkerHit(FieldWalker& w, const Collision& col, const std::vector<Wal
     if (wallPush(col, node, {p.x, p.y + kWallHeight * 0.5f, p.z}, w.radius, w.velocity, push) && pushes) {
         p.x += push.x, p.z += push.z;
         w.velocity = w.velocity + push;
+    }
+    // (the floor above was the one under the step tried; a push that moved it - a step back from beyond
+    // a wall - takes the floor where it ends up, else it would stand at the far side's height)
+    if (p.x != w.pos.x || p.z != w.pos.z) {
+        if (getFloor(col, node, p, kFloorRange, h) >= 0) p.y = h;
+        if (bodyFloorHeight(bodies, p, kFloorRange, h) && h > p.y) p.y = h;
     }
     w.pos = p;
     return std::sqrt(dot(w.velocity, w.velocity));

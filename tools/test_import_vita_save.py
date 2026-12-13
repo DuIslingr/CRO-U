@@ -41,8 +41,14 @@ class ImportTests(unittest.TestCase):
     def test_cr3_truncation_and_bad_nibbles_rejected(self):
         with self.assertRaises(vita.InvalidSave):
             vita.cr3_json(encoded({"ok": True})[:-1])
+        # (the first pair made to decode to nibbles 0 and 123 - 0 * 16 + 123 is "{" - so only the nibble
+        # check can reject it: the rest still decodes to valid JSON)
+        bad = bytearray(encoded({"ok": True}, compressed=False))
+        key = b"mediavision"
+        bad[4] = ((0 ^ key[0]) - 1) & 255
+        bad[5] = ((123 ^ key[1]) - 1) & 255
         with self.assertRaises(vita.InvalidSave):
-            vita.cr3_json(struct.pack("<I", 2) + b"aa")
+            vita.cr3_json(bytes(bad))
 
     def test_cr3_nested_play_payload(self):
         doc = {"flags": [1, 2]}
@@ -92,6 +98,26 @@ class ImportTests(unittest.TestCase):
                 vita.install({"save1.txt": "new1", "save2.txt": "new2"}, p, True)
             self.assertEqual((p / "save1.txt").read_text(), "old1")
             self.assertEqual((p / "save2.txt").read_text(), "old2")
+
+    def test_failed_restoration_keeps_the_rest_and_the_pending_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            for name in ("save1.txt", "save2.txt", "save3.txt"):
+                (p / name).write_text("old" + name[4])
+            original = Path.replace
+            def fail(source, target):
+                if source.name == "save3.txt" or source.name == "save1.txt.restore":
+                    raise OSError("simulated failure")
+                return original(source, target)
+            with mock.patch.object(Path, "replace", fail), mock.patch("sys.stderr"), self.assertRaises(OSError):
+                vita.install({"save1.txt": "new1", "save2.txt": "new2", "save3.txt": "new3"}, p, True)
+            # (the one that couldn't be put back is left whole; the next still restored; the marker stays)
+            self.assertEqual((p / "save1.txt").read_text(), "new1")
+            self.assertEqual((p / "save2.txt").read_text(), "old2")
+            self.assertEqual((p / "save3.txt").read_text(), "old3")
+            self.assertTrue((p / vita.PENDING).exists())
+            with self.assertRaises(vita.InvalidSave):  # (the next import refuses until it's looked at)
+                vita.install({"save1.txt": "new1"}, p, True)
 
     def test_permanent_bonuses_are_not_double_counted(self):
         data = bytearray(0xc24)

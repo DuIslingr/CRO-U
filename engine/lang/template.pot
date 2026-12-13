@@ -84,6 +84,14 @@ msgid "Graphics"
 msgstr ""
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr ""
+
+#: src/app/scene_fx.cpp
 msgid "Text Language"
 msgstr ""
 
@@ -106,7 +114,12 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
+msgid "Choose Archive"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -116,6 +129,10 @@ msgstr ""
 #: src/app/scene_fx.cpp
 msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita Saves"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -509,6 +526,14 @@ msgstr ""
 msgid "Original: eight offset draws; Fixed: one antialiased pass."
 msgstr ""
 
+#: src/app/scene_fx.cpp
+msgid "Reset incomplete: {0} could not be deleted."
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then reset again."
+msgstr ""
+
 #: src/gfx/render_device.hpp
 msgid "needs the Vulkan renderer"
 msgstr ""
@@ -584,6 +609,10 @@ msgstr ""
 
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
+msgstr ""
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
 msgstr ""
 
 #: src/platform/setup.cpp
@@ -1090,6 +1119,10 @@ msgstr ""
 
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
+msgstr ""
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
 msgstr ""
 
 #: src/platform/vita_import_ui.hpp

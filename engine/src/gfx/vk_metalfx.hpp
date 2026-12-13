@@ -30,6 +30,9 @@ public:
     static void deviceExtensions(VkPhysicalDevice gpu, std::vector<const char*>& out);
     // What an exported image's VkImageCreateInfo chains (null where it can't run)
     static const void* imageExportInfo();
+    // What VkInstanceCreateInfo chains: the device and command-queue exports declared up front, as
+    // VK_EXT_metal_objects requires of the instance before vkExportMetalObjectsEXT hands either over
+    static const void* instanceExportInfo();
     bool init(VkInstance instance, VkDevice device, VkQueue queue);
     void shutdown();
     std::string problem() const; // "" when it can run

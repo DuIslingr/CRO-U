@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "cgltf/cgltf.h"
+#include "platform/atomic_file.hpp" // (its <filesystem> brings std::quoted: ours is called as cr::quoted)
 #include "scene/pose.hpp"
 #include "stb/stb_image.h"
 #include "stb/stb_image_write.h"
@@ -20,6 +21,7 @@ namespace cr {
 namespace {
 
 constexpr float kFps = 20.0f; // the game's frames (core/timing.hpp's kFramesPerSecond)
+constexpr size_t kMaxExportSamples = size_t(1) << 22; // frames x nodes of one exported action (~160 MB of poses)
 
 bool fail(std::string* error, const std::string& what) {
     if (error) *error = what;
@@ -178,9 +180,49 @@ int appearanceOf(const cgltf_material* m) {
     return -1;
 }
 
+// Whether a view lies inside its loaded buffer (cgltf_load_buffers does not check)
+bool viewInside(const cgltf_buffer_view* v) {
+    return v && v->buffer && v->buffer->data && v->offset <= v->buffer->size && v->size <= v->buffer->size - v->offset;
+}
+
+// Whether cgltf_accessor_read_* can read every element of an accessor: cgltf indexes buffers
+// without range checks (and cgltf_validate's sums can wrap), and its readers skip sparse
+// accessors, leaving the defaults in place of the values
+bool accessorReadable(const cgltf_accessor* a) {
+    if (!a || a->is_sparse) return false;
+    if (!a->buffer_view || a->count == 0) return true; // (no view: all zeros, as cgltf reads it)
+    const cgltf_buffer_view* v = a->buffer_view;
+    if (!v->data && !viewInside(v)) return false;
+    size_t comp = 0;
+    switch (a->component_type) {
+    case cgltf_component_type_r_8: case cgltf_component_type_r_8u: comp = 1; break;
+    case cgltf_component_type_r_16: case cgltf_component_type_r_16u: comp = 2; break;
+    case cgltf_component_type_r_32u: case cgltf_component_type_r_32f: comp = 4; break;
+    default: return false;
+    }
+    size_t elem = comp * cgltf_num_components(a->type); // (cgltf_calc_size's column padding for small matrices)
+    if (a->type == cgltf_type_mat2 && comp == 1) elem = 8;
+    else if (a->type == cgltf_type_mat3 && comp <= 2) elem = 12 * comp;
+    if (elem == 0 || a->offset > v->size || elem > v->size - a->offset) return false;
+    const size_t room = v->size - a->offset - elem;
+    return a->stride == 0 || (a->count - 1) <= room / a->stride;
+}
+
+// A parent chain longer than the node count goes round a cycle: cgltf rejects only a second parent
+// and a scene root with one, and cgltf_node_transform_world would follow a cycle for ever
+bool acyclic(const cgltf_data* data) {
+    for (size_t i = 0; i < data->nodes_count; ++i) {
+        size_t depth = 0;
+        for (const cgltf_node* k = &data->nodes[i]; k; k = k->parent)
+            if (++depth > data->nodes_count) return false;
+    }
+    return true;
+}
+
 // An image's bytes: a buffer view's, a data URI's or a file beside the glTF
 bool imageBytes(const cgltf_image* img, const std::string& dir, std::vector<uint8_t>& out) {
     if (img->buffer_view && img->buffer_view->buffer && img->buffer_view->buffer->data) {
+        if (!viewInside(img->buffer_view)) return false;
         const uint8_t* p = static_cast<const uint8_t*>(img->buffer_view->buffer->data) + img->buffer_view->offset;
         out.assign(p, p + img->buffer_view->size);
         return true;
@@ -262,7 +304,7 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         for (const auto& [k, v] : materialOf) again |= k.first == appearance;
         if (again) name += "_t" + std::to_string(texture); // (still "cr_mat_<i>...": the same appearance)
         const float colour[4] = {1, 1, 1, m.diffuse[3] > 0.004f ? m.diffuse[3] : 1.0f};
-        std::string s = "{\"name\":" + quoted(name) + ",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + nums(colour, 4);
+        std::string s = "{\"name\":" + cr::quoted(name) + ",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + nums(colour, 4);
         if (texture >= 0 && size_t(texture) < model.textures.size()) s += ",\"baseColorTexture\":{\"index\":" + std::to_string(texture) + "}";
         s += ",\"metallicFactor\":0,\"roughnessFactor\":1}";
         if (m.blended()) s += ",\"alphaMode\":\"BLEND\"";
@@ -350,6 +392,18 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         nodes[i] = s + "}";
     }
 
+    // A skin's joints need a common root (glTF 2.0, skins): separate root trees get an identity
+    // parent, added after the others so node_<i> and the meshes keep their indices
+    int skeletonRoot = roots.size() == 1 ? roots[0] : -1;
+    if (skinned && roots.size() > 1) {
+        std::vector<std::string> c;
+        for (int r : roots) c.push_back(std::to_string(r));
+        nodes.push_back("{\"name\":\"skeleton_root\",\"children\":[" + joined(c) + "]}");
+        skeletonRoot = int(nodes.size()) - 1;
+        sceneNodes.erase(sceneNodes.begin(), sceneNodes.begin() + std::ptrdiff_t(roots.size())); // (pushed first)
+        sceneNodes.insert(sceneNodes.begin(), std::to_string(skeletonRoot));
+    }
+
     std::string skins;
     if (skinned) {
         std::vector<float> ibm(n * 16);
@@ -357,15 +411,19 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         std::vector<std::string> j;
         for (size_t i = 0; i < n; ++i) j.push_back(std::to_string(i));
         skins = "[{\"joints\":[" + joined(j) + "],\"inverseBindMatrices\":" + std::to_string(w.accessor(ibm.data(), n, 16, 5126, "MAT4", 0)) +
-                (roots.size() == 1 ? ",\"skeleton\":" + std::to_string(roots[0]) : std::string()) + "}]";
+                (skeletonRoot >= 0 ? ",\"skeleton\":" + std::to_string(skeletonRoot) : std::string()) + "}]";
     }
 
     // The motions: each frame's local transforms; only channels that leave the rest pose
     std::vector<std::string> animations;
     for (size_t ai = 0; ai < actions.size() && skinned; ++ai) {
         const Action& a = actions[ai];
-        if (a.segments.empty() || a.segments.size() > n) continue;
+        // (segments past the nodes that key nothing still play, as computeLocalPoses has them: c111's crystal)
+        if (a.segments.empty() || (a.segments.size() > n && !emptyTail(sk, a))) continue;
+        // A duration from the file: finite and small enough to sample (int() of a NaN or 1e30 is undefined)
+        if (!std::isfinite(a.duration) || a.duration > float(kMaxExportSamples / n)) continue;
         const int frames = std::max(2, int(std::ceil(a.duration)) + 1);
+        if (size_t(frames) * n > kMaxExportSamples) continue;
         std::vector<std::vector<Trs>> poses(static_cast<size_t>(frames));
         std::vector<NodePose> p;
         for (int f = 0; f < frames; ++f) {
@@ -379,7 +437,7 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         std::vector<Trs> restT(n);
         for (size_t i = 0; i < n; ++i) restT[i] = trsOf(rest[i]);
         const Trs* restTrs = restT.data();
-        for (size_t i = 0; i < a.segments.size(); ++i) {
+        for (size_t i = 0; i < std::min(a.segments.size(), n); ++i) {
             for (int kind = 0; kind < 3; ++kind) { // translation, rotation, scale
                 const int comps = kind == 1 ? 4 : 3;
                 std::vector<float> out(size_t(frames) * size_t(comps));
@@ -393,10 +451,12 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
                     }
                     const float* v = kind == 0 ? t.t : kind == 1 ? t.r : t.s;
                     const float* rv = kind == 0 ? restTrs[i].t : kind == 1 ? restTrs[i].r : restTrs[i].s;
+                    // q and -q are one rotation: compare against the rest on the same side as a whole (per-
+                    // component magnitudes took +90 and -90 degrees about one axis for the same)
+                    const float sign = kind == 1 && v[0] * rv[0] + v[1] * rv[1] + v[2] * rv[2] + v[3] * rv[3] < 0 ? -1.0f : 1.0f;
                     for (int c = 0; c < comps; ++c) {
                         out[size_t(f) * size_t(comps) + size_t(c)] = v[c];
-                        if (std::fabs(v[c] - rv[c]) > 1e-4f && !(kind == 1 && std::fabs(std::fabs(v[c]) - std::fabs(rv[c])) < 1e-4f))
-                            moves = true;
+                        if (std::fabs(v[c] - sign * rv[c]) > 1e-4f) moves = true;
                     }
                 }
                 if (!moves) continue;
@@ -412,7 +472,7 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
         }
         if (channels.empty()) continue;
         st.channels += int(channels.size());
-        animations.push_back("{\"name\":" + quoted(a.name.empty() ? "action " + std::to_string(ai + 1) : a.name) + ",\"samplers\":[" +
+        animations.push_back("{\"name\":" + cr::quoted(a.name.empty() ? "action " + std::to_string(ai + 1) : a.name) + ",\"samplers\":[" +
                              joined(samplers) + "],\"channels\":[" + joined(channels) + "]}");
         ++st.animations;
     }
@@ -438,7 +498,10 @@ bool exportGlb(const Model& model, const std::vector<Action>& actions, const std
     glb.insert(glb.end(), json.begin(), json.end());
     u32(uint32_t(w.bin.size())), u32(0x004E4942);
     glb.insert(glb.end(), w.bin.begin(), w.bin.end());
-    if (!SDL_SaveFile(path.c_str(), glb.data(), glb.size())) return fail(error, std::string("can't write ") + path + ": " + SDL_GetError());
+    // (staged and renamed into place: SDL_SaveFile writes in place and ignores a failed close, so a cut-short
+    // GLB would stand - and a later export skips any file already there)
+    std::string why;
+    if (!crstorage::replaceFile(path, std::string(glb.begin(), glb.end()), &why)) return fail(error, "can't write " + path + ": " + why);
     st.bytes = glb.size();
     if (stats) *stats = st;
     return true;
@@ -453,6 +516,7 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
         ~Free() { cgltf_free(d); }
     } freeIt{data};
     if (cgltf_load_buffers(&opt, data, path.c_str()) != cgltf_result_success) return fail(error, "its buffers can't be read");
+    if (!acyclic(data)) return fail(error, "its node hierarchy has a cycle");
     const std::string dir = path.substr(0, path.find_last_of("/\\") + 1);
 
     GltfImportStats st;
@@ -470,7 +534,13 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
             if (img->name && std::sscanf(img->name, "tex_%d%n", &k, &used) == 1 && img->name[used] == 0 && k >= 0 &&
                 size_t(k) < model.textures.size())
                 return k;
-            if (auto it = picture.find(img); it != picture.end()) return it->second;
+            // (a cached failure falls back below like the first: another primitive may use another appearance)
+            if (auto it = picture.find(img); it != picture.end()) {
+                if (it->second >= 0) return it->second;
+                img = nullptr;
+            }
+        }
+        if (img) {
             std::vector<uint8_t> bytes;
             int wdt = 0, hgt = 0, ch = 0;
             uint8_t* px = imageBytes(img, dir, bytes) ? stbi_load_from_memory(bytes.data(), int(bytes.size()), &wdt, &hgt, &ch, 4) : nullptr;
@@ -510,10 +580,13 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
         std::vector<int> jointNode;
         const cgltf_skin* skin = node->skin;
         if (skin) {
+            if (skin->inverse_bind_matrices && !accessorReadable(skin->inverse_bind_matrices))
+                return fail(error, meshName + ": its inverse bind matrices can't be read (out of range or sparse)");
             for (size_t j = 0; j < skin->joints_count; ++j) {
                 float jw[16], ibm[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
                 cgltf_node_transform_world(skin->joints[j], jw);
-                if (skin->inverse_bind_matrices) cgltf_accessor_read_float(skin->inverse_bind_matrices, j, ibm, 16);
+                if (skin->inverse_bind_matrices && j < skin->inverse_bind_matrices->count)
+                    cgltf_accessor_read_float(skin->inverse_bind_matrices, j, ibm, 16);
                 jointMatrix.push_back(matrixOf(jw) * matrixOf(ibm));
                 int sn = skeleton ? skeletonNodeOf(skin->joints[j], n) : -1;
                 if (skeleton && sn < 0) ++st.unmatchedJoints, sn = 0;
@@ -533,7 +606,11 @@ bool applyGltfReplacement(Model& model, const std::string& path, std::string* er
                 else if (at.type == cgltf_attribute_type_weights && at.index == 0) weights = at.data;
             }
             if (!position || position->count == 0) continue;
+            // (before the original is replaced: a value cgltf can't read would come out as 0)
+            for (const cgltf_accessor* a : {position, uv, colour, joints, weights, static_cast<const cgltf_accessor*>(prim.indices)})
+                if (a && !accessorReadable(a)) return fail(error, meshName + ": an accessor can't be read (out of range or sparse)");
             const size_t nv = position->count;
+            if (uv && uv->count < nv) uv = nullptr; // (glTF has every attribute as long as POSITION; read none past its own)
             const bool useSkin = skeleton && skin && joints && weights && joints->count == nv && weights->count == nv;
             const bool rigid = skeleton && !useSkin && carrier >= 0;
             // skinned: bound in a node's space whose rest can be undone (skinMesh: W * Wrest^-1 * Wrest[attach] * bind)

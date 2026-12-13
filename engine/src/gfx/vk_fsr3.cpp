@@ -343,7 +343,7 @@ bool Fsr3::createImage(Image& img, VkFormat format, int w, int h, int mips, bool
     vi.format = format;
     vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(img.mipCount), 0, 1};
     if (vkCreateImageView(device_, &vi, nullptr, &img.view) != VK_SUCCESS) return false;
-    if (img.mipCount > 1)
+    if (img.mipCount > 1 || mips <= 0) // (a mip pyramid even of one level - a 1x1 at a 3x3 render: SPD binds all six)
         for (int m = 0; m < 6; ++m) { // SPD writes mips 0..5 (the last real mip stands in past the end)
             vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(std::min(m, img.mipCount - 1)), 1, 0, 1};
             if (vkCreateImageView(device_, &vi, nullptr, &img.mips[size_t(m)]) != VK_SUCCESS) return false;
@@ -425,7 +425,7 @@ bool Fsr3::resize(int rw, int rh, int ow, int oh) {
 void Fsr3::run(VkCommandBuffer cmd, const Pass& p, const VkDescriptorImageInfo* images, const VkDescriptorBufferInfo* buffers,
                uint32_t gx, uint32_t gy) {
     std::vector<VkWriteDescriptorSet> writes;
-    writes.reserve(p.bindings.size());
+    writes.reserve(p.bindings.size() + 2);
     for (const Binding& b : p.bindings) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstBinding = b.binding;
@@ -433,6 +433,18 @@ void Fsr3::run(VkCommandBuffer cmd, const Pass& p, const VkDescriptorImageInfo* 
         w.descriptorType = b.type;
         if (b.type == kCb) w.pBufferInfo = &buffers[b.slot];
         else w.pImageInfo = &images[b.slot];
+        writes.push_back(w);
+    }
+    // The immutable samplers (1000, 1001) pushed as well: a push set's bindings are defined only by what is pushed
+    // (Vulkan 1.3's descriptor rules) - the written sampler is the layout's own
+    const VkDescriptorImageInfo samplers[2] = {{point_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+                                               {linear_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
+    for (uint32_t i = 0; i < 2; ++i) {
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        w.dstBinding = 1000 + i;
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+        w.pImageInfo = &samplers[i];
         writes.push_back(w);
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);

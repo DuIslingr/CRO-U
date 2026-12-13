@@ -3,6 +3,7 @@
 namespace cr {
 
 void appendUtf8(std::string& s, uint32_t c) {
+    if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) c = 0xFFFD; // (no UTF-8 for a surrogate or past Unicode)
     if (c < 0x80) {
         s += char(c);
     } else if (c < 0x800) {
@@ -23,13 +24,17 @@ void appendUtf8(std::string& s, uint32_t c) {
 uint32_t nextUtf8(const std::string& s, size_t& i) {
     const uint8_t b = uint8_t(s[i++]);
     if (b < 0x80) return b;
-    const int extra = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC0 ? 1 : -1;
+    // (C0 / C1 and F5..FF lead nothing valid)
+    const int extra = b >= 0xF5 ? -1 : b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC2 ? 1 : -1;
     if (extra < 0) return 0xFFFD;
     uint32_t c = b & (0x3F >> extra);
     for (int k = 0; k < extra; ++k) {
         if (i >= s.size() || (uint8_t(s[i]) & 0xC0) != 0x80) return 0xFFFD;
         c = c << 6 | (uint8_t(s[i++]) & 0x3F);
     }
+    // the shortest form only (an overlong one could smuggle a NUL or '/'), no surrogates, nothing past U+10FFFF
+    static const uint32_t kMin[4] = {0, 0x80, 0x800, 0x10000};
+    if (c < kMin[extra] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) return 0xFFFD;
     return c;
 }
 

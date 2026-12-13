@@ -1,5 +1,6 @@
 # Windows (x64) from Linux with llvm-mingw (https://github.com/mstorsjo/llvm-mingw):
-#   cmake -S engine -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=engine/cmake/llvm-mingw-x86_64.cmake
+#   cmake -S engine -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/llvm-mingw-x86_64.cmake
+# (a relative toolchain path is taken from the build folder, then the source folder - engine/ - not the current one)
 # LLVM_MINGW: the toolchain's folder (default /opt/llvm-mingw). The result runs under Wine.
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)

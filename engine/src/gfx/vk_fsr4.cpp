@@ -117,6 +117,16 @@ void Fsr4::deviceRequirements(VkPhysicalDevice gpu, std::vector<const char*>& ex
     const bool derivatives = has(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME), coherent = has(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME);
     if (derivatives) derivatives_.pNext = s13.pNext, s13.pNext = &derivatives_;
     if (coherent) coherent_.pNext = s13.pNext, s13.pNext = &coherent_;
+    // (the cooperative-matrix and float8 features too, where the GPU has them: AMD's probe enables every feature,
+    // and FSR 4's shaders may declare them - a module using one the device didn't enable is invalid)
+    coopMatrix_ = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+    const bool coopMatrix = has(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
+    if (coopMatrix) coopMatrix_.pNext = s13.pNext, s13.pNext = &coopMatrix_;
+#ifdef VK_EXT_shader_float8
+    float8_ = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT};
+    const bool float8 = has(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+    if (float8) float8_.pNext = s13.pNext, s13.pNext = &float8_;
+#endif
     vkGetPhysicalDeviceFeatures2(gpu, &s2);
     const VkBool32 robust = f2.features.robustBufferAccess; // (as the game had it: a cost on its own)
     f2.features = s2.features;
@@ -130,6 +140,14 @@ void Fsr4::deviceRequirements(VkPhysicalDevice gpu, std::vector<const char*>& ex
     derivatives_.pNext = coherent_.pNext = nullptr;
     if (derivatives) derivatives_.pNext = f13.pNext, f13.pNext = &derivatives_, ext.push_back(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME);
     if (coherent) coherent_.pNext = f13.pNext, f13.pNext = &coherent_, ext.push_back(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME);
+    coopMatrix_.pNext = nullptr;
+    if (coopMatrix && coopMatrix_.cooperativeMatrix)
+        coopMatrix_.pNext = f13.pNext, f13.pNext = &coopMatrix_, ext.push_back(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
+#ifdef VK_EXT_shader_float8
+    float8_.pNext = nullptr;
+    if (float8 && float8_.shaderFloat8)
+        float8_.pNext = f13.pNext, f13.pNext = &float8_, ext.push_back(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+#endif
     wanted_ = true;
 }
 
