@@ -41,6 +41,7 @@ from the game's art - keep them out of anything shared.
 """
 
 import argparse
+import filecmp
 import math
 import os
 import shutil
@@ -258,7 +259,9 @@ def link_aliases(args):
         if ext == '.png' and os.path.exists(stale):  # (an older .crhd alias: the game reads it before the .png)
             os.remove(stale)
         if os.path.exists(dest):
-            if os.path.samefile(dest, target) or not args.force:
+            # (kept only while it is still that picture: a redone Vita upscale - --force, or an interrupted
+            # run - left the old one behind under the iOS name)
+            if os.path.samefile(dest, target) or filecmp.cmp(dest, target, shallow=False):
                 continue
         # (made beside it, then put in its place: the old one kept until the new one is whole - a copy cut
         # short by a full disk never stands in for the picture)
