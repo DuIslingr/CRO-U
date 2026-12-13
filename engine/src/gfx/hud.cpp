@@ -73,8 +73,12 @@ bool Hud::update(Renderer& r, const std::vector<std::string>& lines, float scale
                                            int(std::lround(kPad * scale * density)), img)
                         : rasterise(lines, img);
     if (!ok) return false;
+    // (a failed upload - Vulkan out of memory: id 0 with the size set - leaves the old texture and cache
+    // as they were, and nothing measured or drawn for text that isn't there)
+    Texture fresh = r.upload(img);
+    if (!fresh.id) return false;
     r.destroy(tex_);
-    tex_ = r.upload(img);
+    tex_ = fresh;
     cached_ = lines;
     cachedScale_ = scale;
     cachedEm_ = em_;

@@ -36,7 +36,8 @@ void main() {
     if (pc.alphaRef > 0.0 && c.a < pc.alphaRef - 0.5 / 255.0) discard;
     fragColor = c;
 #ifdef SCENE
-    fragMotion = (vPrev.xy / vPrev.w - vCur.xy / vCur.w) * pc.motion.zw;
+    // (a previous position at or behind the camera plane projects to nothing: no motion rather than w's division)
+    fragMotion = vPrev.w > 1e-5 ? (vPrev.xy / vPrev.w - vCur.xy / vCur.w) * pc.motion.zw : vec2(0.0);
     fragReactive = pc.reactive > 0.0 ? pc.reactive * clamp(c.a, 0.0, 1.0)
                                      : -pc.reactive * clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0);
 #endif

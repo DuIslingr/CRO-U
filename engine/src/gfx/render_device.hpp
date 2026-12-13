@@ -97,8 +97,9 @@ public:
     virtual void updateVertices(GpuMesh& mesh, const std::vector<uint8_t>& vertices) = 0;
     virtual void destroy(GpuMesh& mesh) = 0;
 
-    // A frame: colour cleared to black, depth to 1. endFrame shows it when `present`; either
-    // way readPixels can read it back afterwards.
+    // A frame: colour cleared to black, depth to 1. endFrame shows it when `present`. readPixels
+    // reads a frame ended with present = false (every capture does so): after a swap the GL
+    // back buffer's contents are undefined (EGL_BUFFER_DESTROYED), only Vulkan keeps its target.
     virtual void beginFrame(int drawableW, int drawableH) = 0;
     virtual void endFrame(bool present) = 0;
     // Drawable pixels, top-left origin (fractional where the API allows: a scene smaller than

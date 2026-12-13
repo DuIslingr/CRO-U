@@ -150,7 +150,11 @@ public:
     void layoutToScreen(float& x, float& y) const;
     // The visible screen's right / top edge in the layout's units (toLogical's)
     float layoutRight() const { return phone_ ? screenW_ * 0.5f + screenW_ * 0.5f / layoutScale() : screenW_; }
-    float layoutTop() const { return phone_ ? 384.0f - 384.0f / layoutScale() : 0.0f; }
+    float layoutTop() const { // (screen y 0 through screenToLayout: the Vita's layers 3 / 7 moved as well)
+        float x = 0, y = 0;
+        screenToLayout(x, y);
+        return phone_ ? y : 0.0f;
+    }
     void screenToLayout(float& x, float& y) const;
     // Frames rendered at `scale` x the window's pixels and with `samples` x MSAA, where the
     // device renders offscreen (Vulkan); the frame is then scaled to the window

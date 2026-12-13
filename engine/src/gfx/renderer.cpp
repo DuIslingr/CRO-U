@@ -60,6 +60,11 @@ bool Renderer::init(SDL_Window* window, Backend backend) {
     white.width = white.height = 1;
     white.rgba = {255, 255, 255, 255};
     white_ = upload(white);
+    if (!white_.id) { // (every fill draws with it: a renderer without it would skip them all silently)
+        dev_->shutdown();
+        dev_.reset();
+        return false;
+    }
     return true;
 }
 
@@ -431,22 +436,49 @@ void Renderer::fillRect(float x, float y, float w, float h, float r, float g, fl
 
 void Renderer::fillQuad(const float xy[8], float r, float g, float b, float a) {
     if (!white_.id) return;
-    float p[8];
     if (std::max({xy[1], xy[3], xy[5], xy[7]}) <= clipY0_ || std::min({xy[1], xy[3], xy[5], xy[7]}) >= clipY1_) return;
-    for (int k = 0; k < 4; ++k) {
-        p[2 * k] = xy[2 * k] + originX_, p[2 * k + 1] = std::clamp(xy[2 * k + 1], clipY0_, clipY1_); // (axis-aligned edges)
-        if (phone_) layoutToScreen(p[2 * k], p[2 * k + 1]);
-    }
-    if (uiShrink_ < 1 && !pictureLayer_ && std::max({p[0], p[2], p[4], p[6]}) - std::min({p[0], p[2], p[4], p[6]}) < screenW_ * 0.98f) // (interfaceRect's)
-        for (int k = 0; k < 4; ++k)
-            p[2 * k] = screenW_ * 0.5f + (p[2 * k] - screenW_ * 0.5f) * uiShrink_,
-            p[2 * k + 1] = kLogicalH * 0.5f + (p[2 * k + 1] - kLogicalH * 0.5f) * uiShrink_;
-    const float v[24] = {
-        p[0], p[1], 0, 0,  p[2], p[3], 1, 0,  p[4], p[5], 1, 1,
-        p[0], p[1], 0, 0,  p[4], p[5], 1, 1,  p[6], p[7], 0, 1,
+    // The quad cut to the clip band (Sutherland-Hodgman on y): a slanted side keeps its slope - clamping the
+    // corners' y alone moved where a leaning bar's edge starts. Up to 6 corners, drawn as a fan
+    float p[6][2], q[6][2];
+    int n = 4;
+    for (int k = 0; k < 4; ++k) p[k][0] = xy[2 * k], p[k][1] = xy[2 * k + 1];
+    auto cut = [&](float limit, bool keepAbove) {
+        const auto in = [&](const float* v) { return keepAbove ? v[1] >= limit : v[1] <= limit; };
+        int m = 0;
+        for (int k = 0; k < n; ++k) {
+            const float* c = p[k];
+            const float* d = p[(k + 1) % n];
+            if (in(c)) q[m][0] = c[0], q[m][1] = c[1], ++m;
+            if (in(c) != in(d) && m < 6) {
+                const float t = (limit - c[1]) / (d[1] - c[1]);
+                q[m][0] = c[0] + (d[0] - c[0]) * t, q[m][1] = limit, ++m;
+            }
+        }
+        n = m;
+        std::memcpy(p, q, sizeof p);
     };
+    cut(clipY0_, true);
+    cut(clipY1_, false);
+    if (n < 3) return;
+    for (int k = 0; k < n; ++k) {
+        p[k][0] += originX_;
+        if (phone_) layoutToScreen(p[k][0], p[k][1]);
+    }
+    float x0 = p[0][0], x1 = p[0][0];
+    for (int k = 1; k < n; ++k) x0 = std::min(x0, p[k][0]), x1 = std::max(x1, p[k][0]);
+    if (uiShrink_ < 1 && !pictureLayer_ && x1 - x0 < screenW_ * 0.98f) // (interfaceRect's)
+        for (int k = 0; k < n; ++k)
+            p[k][0] = screenW_ * 0.5f + (p[k][0] - screenW_ * 0.5f) * uiShrink_,
+            p[k][1] = kLogicalH * 0.5f + (p[k][1] - kLogicalH * 0.5f) * uiShrink_;
     const float c[4] = {r, g, b, a};
-    dev_->drawQuad(white_, v, proj_, c);
+    for (int t = 1; t + 1 < n; t += 2) { // two fan triangles a quad call (an odd last one paired with a degenerate)
+        const int u = t + 2 < n ? t + 1 : 0, w = t + 2 < n ? t + 2 : 0;
+        const float v[24] = {
+            p[0][0], p[0][1], 0, 0,  p[t][0], p[t][1], 1, 0,  p[t + 1][0], p[t + 1][1], 1, 1,
+            p[0][0], p[0][1], 0, 0,  p[u][0], p[u][1], 1, 1,  p[w][0], p[w][1], 0, 1,
+        };
+        dev_->drawQuad(white_, v, proj_, c);
+    }
 }
 
 void Renderer::toLogical(float px, float py, float& lx, float& ly) const {
