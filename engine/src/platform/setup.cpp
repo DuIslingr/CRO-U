@@ -13,6 +13,7 @@
 #include <cctype>
 #include <functional>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -1189,8 +1190,8 @@ int installVita(const SetupGame& g, const VitaInstall& in, const std::string& r,
     std::unique_ptr<FileLock> shared;
     if (in.trilogy) {
         shared = std::make_unique<FileLock>(v + "PCSG00457.lock");
-        if (!shared->held)
-            return why = tr("Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."), -1;
+        if (!shared->held) // (else the lock can't be made: the folder can't be written - the next one tried)
+            return shared->busy ? (why = tr("Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."), -1) : 0;
     }
     if (isDir(part)) { // (one a run cut short left: the other games' parts carried into it back first)
         if (in.trilogy && realDir(part) && !putCarriedBack(part, done, tri, true)) return 0;
@@ -1448,9 +1449,11 @@ std::vector<std::string> androidFiles(const SetupGame& g, const std::vector<std:
 FileLock::FileLock(const std::string& path) {
 #ifdef _WIN32
     held = _wsopen_s(&fd, fsPath(path).wstring().c_str(), _O_CREAT | _O_RDWR, _SH_DENYRW, _S_IREAD | _S_IWRITE) == 0 && fd >= 0;
+    busy = !held && _doserrno == 32; // (ERROR_SHARING_VIOLATION: open in another run)
 #else
     fd = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
     held = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
+    busy = fd >= 0 && !held;
 #endif
 }
 FileLock::~FileLock() {
@@ -1461,12 +1464,13 @@ FileLock::~FileLock() {
 #endif
 }
 
-bool vitaUncarry(const SetupGame& g, const std::string& folder) {
+bool vitaUncarry(const SetupGame& g, const std::string& folder, bool sharedLockHeld) {
     if (!*g.trilogyDir) return true;
     const std::string v = withSlash(folder) + "vita/", part = v + "PCSG00457.part/";
     if (!realDir(part)) return true;
-    const FileLock shared(v + "PCSG00457.lock"); // (another port's setup there now: its .part is no leftover - kept)
-    return shared.held && putCarriedBack(part, v + "PCSG00457/", g.trilogyDir, true);
+    std::unique_ptr<FileLock> shared; // (another port's setup there now: its .part is no leftover - kept)
+    if (!sharedLockHeld && !(shared = std::make_unique<FileLock>(v + "PCSG00457.lock"))->held) return false;
+    return putCarriedBack(part, v + "PCSG00457/", g.trilogyDir, true);
 }
 
 bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
@@ -1478,6 +1482,8 @@ bool vitaHoldsCopy(const SetupGame& g, const std::string& folder) {
     for (const std::filesystem::directory_entry& e : std::filesystem::directory_iterator(fsPath(v), ec)) {
         const std::string n = e.path().filename().u8string();
         if (n.empty() || n[0] == '.') continue;
+        // (the trilogy's setup's own files beside its folder - its lock, the carry's list, a staged copy - no copy)
+        if (n == "PCSG00457.lock" || n == "PCSG00457.carried" || n == "PCSG00457.part") continue;
         const std::string t = v + n + "/";
         bool own = false;
         for (const std::string& x : trilogyEntries(g.trilogyDir)) own = own || present(t + x);
@@ -1758,9 +1764,10 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
             // (copied in decrypted, already where the install would put it: read where it is)
             const std::string placed = roots[0] + "vita/" + (in.trilogy ? std::string("PCSG00457") : std::string(g.vitaId)) + "/",
                               placedGame = in.trilogy ? placed + tri + "/" : placed;
+            int last = 0; // (the last folder's try: -1 with no notGame, another port's setup in the trilogy's folder)
             const bool inPlace = withSlash(in.root) == placed && !encryptedVita(in.root) && in.addon.empty() && g.vitaOk(placedGame);
             const bool ok = inPlace ? (dest = placedGame, true)
-                                    : inGameFolder(roots, [&](const std::string& r) { return installVita(g, in, r, dest, why, notGame); });
+                                    : inGameFolder(roots, [&](const std::string& r) { return last = installVita(g, in, r, dest, why, notGame); });
             if (!ok) {
                 if (!unpacked.empty()) removeTree(unpacked);
                 if (notGame && !why.empty()) tell(g, trf("The Vita release in {0}: {1}", {in.root, why}));
@@ -1769,7 +1776,7 @@ bool runSetup(const SetupGame& g, const std::string& folder, const std::string& 
                                 "too, or choose the dump with it.",
                                 {g.title, g.trilogyAddon, in.root}));
                 else if (notGame) tell(g, trf("{0} isn't {1}'s Vita release as the port reads it.", {in.root, g.title}));
-                else if (!why.empty()) tell(g, why); // (another port's setup in the trilogy's folder now)
+                else if (last < 0) tell(g, why); // (another port's setup in the trilogy's folder now)
                 else tell(g, trf("The Vita release in {0} can't be copied into {1} (nor the profile folder's).", {in.root, roots[0] + "vita/"}));
                 continue;
             }
@@ -2035,7 +2042,7 @@ bool installDroppedVita(const SetupGame& g, const std::string& folder, SetupResu
                 {g.title, g.trilogyAddon, in.root}));
     } else if (notGame) {
         say(trf("{0} isn't {1}'s Vita release as the port reads it.", {in.root, g.title}));
-    } else if (!why.empty()) {
+    } else if (got < 0) {
         say(why); // (another port's setup in the trilogy's folder now: tried again at the next start)
     } else {
         say(trf("The Vita dump can't be decrypted into {0} - it can't be written there.", {v}));

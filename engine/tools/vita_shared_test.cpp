@@ -134,6 +134,9 @@ int main() {
     check(!cr::vitaHoldsCopy(g, other), "no vita/: none");
     put(other + "vita/PCSG00457/CR1/marker.txt"), put(other + "vita/.unpacked");
     check(!cr::vitaHoldsCopy(g, other), "the other games' trilogy folder isn't CRO's copy");
+    put(other + "vita/PCSG00457.lock"), put(other + "vita/PCSG00457.carried"), put(other + "vita/PCSG00457.part/CR1.self");
+    check(!cr::vitaHoldsCopy(g, other), "the shared lock, a carry list or a staged copy beside it isn't CRO's copy either");
+    fs::remove(fs::u8path(other + "vita/PCSG00457.carried"), ec), fs::remove_all(fs::u8path(other + "vita/PCSG00457.part"), ec);
     put(other + "vita/PCSG00457/CRO.self");
     check(cr::vitaHoldsCopy(g, other), "with CRO's program in it, it is");
     fs::remove(fs::u8path(other + "vita/PCSG00457/CRO.self"), ec), put(other + "vita/PCSG00499/eboot.bin");

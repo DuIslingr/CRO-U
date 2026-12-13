@@ -241,10 +241,16 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
         // (a run cut short - cancelled, the PC turned off -: its half-made folders gone - the trilogy's other games' parts a
         // Vita setup carried into its PCSG00457.part/ put back first, kept with it if they can't be -, and a copy set aside
         // as <name>.old/ till the new one was in: put back where the new one isn't there, else gone)
-        const bool uncarried = cr::vitaUncarry(crSetupGame(), folder);
+        // (the trilogy's shared vita/PCSG00457/: its sweep under the four ports' lock - another port's setup there
+        // now, between its renames, has a .part, an .addon.part and a PCSG00457.old that are no leftovers: left to it)
+        std::unique_ptr<cr::FileLock> shared;
+        bool vitaFree = true;
+        if (*crSetupGame().trilogyDir && fs::is_directory(fs::u8path(folder + "vita"), ec))
+            shared = std::make_unique<cr::FileLock>(folder + "vita/PCSG00457.lock"), vitaFree = !shared->busy;
+        const bool uncarried = vitaFree && cr::vitaUncarry(crSetupGame(), folder, shared && shared->held);
         for (const char* kind : {"ios", "android", "vita", "translation"}) {
             const fs::path dir = fs::u8path(folder + kind);
-            if (!fs::is_directory(dir, ec)) continue;
+            if (!fs::is_directory(dir, ec) || (!vitaFree && SDL_strcmp(kind, "vita") == 0)) continue;
             std::vector<fs::path> olds;
             for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
                 const std::string name = e.path().filename().u8string();
