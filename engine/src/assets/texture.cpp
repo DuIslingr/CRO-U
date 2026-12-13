@@ -230,6 +230,10 @@ bool decodeMct(const std::vector<uint8_t>& file, Image& out, MctInfo* info, std:
 
     const int w = mi.width, ht = mi.height, fmt = mi.format;
     if (w <= 0 || ht <= 0) return fail(error, "bad dimensions");
+    // PVRTC is power-of-two only (PowerVR's rule; every shipped one is): decodePvrtc4's block grid and
+    // twiddle index past the blocks pixelBytes counts for any other size
+    if ((fmt == kPvrtcRGBA4 || fmt == kPvrtcRGB4) && ((w & (w - 1)) || (ht & (ht - 1))))
+        return fail(error, "PVRTC texture is not a power of two");
     const size_t pix = pixelBytes(fmt, w, ht);
     if (!pix) return fail(error, "unsupported pixel format");
 

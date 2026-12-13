@@ -1,5 +1,7 @@
 #include "core/lzw.hpp"
 
+#include <algorithm>
+
 namespace cr {
 
 namespace {
@@ -39,16 +41,21 @@ struct BitReader {
         return code;
     }
 
-    // Skips to the end of the sub-block chain so the caller learns the stream length.
-    size_t finish() {
+    // Skips to the end of the sub-block chain so the caller learns the stream length. False when a
+    // block runs past the data or the chain ends without its zero-length terminator
+    bool finish(size_t& end) {
+        if (blockLeft > size - pos) return false;
         pos += blockLeft;
         blockLeft = 0;
-        while (pos < size) {
-            uint8_t n = data[pos++];
+        for (;;) {
+            if (pos >= size) return false;
+            const uint8_t n = data[pos++];
             if (n == 0) break;
+            if (n > size - pos) return false;
             pos += n;
         }
-        return pos;
+        end = pos;
+        return true;
     }
 };
 
@@ -73,8 +80,11 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
         length[i] = 1;
     }
 
+    // `expected` is the file's word: only a hint, capped, and the output is held to a budget (a small
+    // file could otherwise ask for 4 GB before its first code; the largest asset decodes to a few MB)
+    constexpr size_t kMaxOutput = size_t(256) << 20;
     out.clear();
-    if (expected) out.reserve(expected);
+    if (expected) out.reserve(std::min(expected, size_t(16) << 20));
 
     BitReader br{data, size, pos + 1};
     int width = minSize + 1;
@@ -84,11 +94,13 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
     auto emit = [&](int code) {
         const size_t n = length[code];
         const size_t base = out.size();
+        if (n > kMaxOutput - base) return false;
         out.resize(base + n);
         for (size_t i = n; i-- > 0;) {
             out[base + i] = suffix[code];
             code = prefix[code];
         }
+        return true;
     };
 
     for (;;) {
@@ -101,8 +113,7 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
             continue;
         }
         if (prev < 0) {
-            if (code >= clear) return false;
-            emit(code);
+            if (code >= clear || !emit(code)) return false;
             prev = code;
             continue;
         }
@@ -121,12 +132,13 @@ bool lzwDecode(const uint8_t* data, size_t size, size_t pos, std::vector<uint8_t
             length[next] = uint16_t(length[prev] + 1);
             ++next;
         }
-        emit(code);
+        if (!emit(code)) return false;
         prev = code;
         if (next == (1 << width) && width < 12) ++width;
     }
 
-    if (end) *end = br.finish();
+    // (a stream whose length is asked for must have a whole chain: no end past the data)
+    if (end && !br.finish(*end)) return false;
     return true;
 }
 

@@ -72,7 +72,9 @@ bool parseAction(Reader& r, Action& act, std::string& err) {
     r.u8();
     r.u8();
     const int nSegments = r.u16();
-    if (!r.ok) { err = "truncated action header"; return false; }
+    // The fixed header (33 bytes) must also end inside the record: a size of 16-32 would otherwise make
+    // end - r.pos below underflow and unbound the track reader
+    if (!r.ok || r.pos > end) { err = "truncated action header"; return false; }
 
     std::vector<uint8_t> buf;
     Reader s{nullptr, 0};

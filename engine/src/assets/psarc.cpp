@@ -19,7 +19,12 @@ uint64_t be(const uint8_t* p, int n) {
 } // namespace
 
 bool PsarcArchive::open(const std::string& path, std::string* error) {
-    auto fail = [&](const char* why) { if (error) *error = path + ": " + why; entries_.clear(); return false; };
+    auto fail = [&](const char* why) {
+        if (error) *error = path + ": " + why;
+        entries_.clear(), blockSizes_.clear(), byName_.clear();
+        return false;
+    };
+    entries_.clear(), blockSizes_.clear(), byName_.clear(); // (a second open indexes only its own archive)
 #ifndef CR_HAVE_ZLIB
     (void)path;
     return fail("built without zlib");
@@ -34,10 +39,17 @@ bool PsarcArchive::open(const std::string& path, std::string* error) {
     }
     const uint32_t tocLen = uint32_t(be(h + 12, 4)), entSize = uint32_t(be(h + 16, 4)), count = uint32_t(be(h + 20, 4));
     blockSize_ = uint32_t(be(h + 24, 4));
+    // (sizes from the header, checked before they allocate: the table within the file, a block at most
+    // 16 MB - the format's largest - and at least one entry, the manifest)
+    const Sint64 fileSize = SDL_GetIOSize(io);
+    if (fileSize < 0 || tocLen > uint64_t(fileSize) || blockSize_ == 0 || blockSize_ > 16777216u) {
+        SDL_CloseIO(io);
+        return fail("bad header");
+    }
     std::vector<uint8_t> toc(tocLen > 32 ? tocLen - 32 : 0);
     const bool ok = SDL_ReadIO(io, toc.data(), toc.size()) == toc.size();
     SDL_CloseIO(io);
-    if (!ok || entSize < 30 || size_t(count) * entSize > toc.size()) return fail("bad table of contents");
+    if (!ok || entSize < 30 || count == 0 || uint64_t(count) * entSize > toc.size()) return fail("bad table of contents");
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t* e = &toc[size_t(i) * entSize];
         entries_.push_back({uint32_t(be(e + 16, 4)), be(e + 20, 5), be(e + 25, 5)});
@@ -72,6 +84,7 @@ bool PsarcArchive::readEntry(const Entry& e, std::vector<uint8_t>& out) const {
     for (uint32_t b = e.block; ok && out.size() < e.size; ++b) {
         if (b >= blockSizes_.size()) { ok = false; break; }
         const uint32_t z = blockSizes_[b] ? blockSizes_[b] : blockSize_;
+        if (z > blockSize_) { ok = false; break; } // (a block never packs larger than it unpacks)
         const size_t want = size_t(std::min<uint64_t>(blockSize_, e.size - out.size()));
         chunk.resize(z);
         if (SDL_ReadIO(io, chunk.data(), z) != z) { ok = false; break; }

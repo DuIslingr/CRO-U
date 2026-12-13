@@ -99,10 +99,12 @@ struct Node {
 };
 
 // a page's integrity value: version 5 over the page past its parent's number; 3 and 4 chained over
-// its own hash slots (a leaf's keys', an internal node's children's)
-void pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[20]) {
-    if (version >= 5) return crypto::hmacSha1(n.p + 4, kPage - 4, ik, 20, out);
+// its own hash slots (a leaf's keys', an internal node's children's). False for a page whose kind or
+// count is out of range: its slots would run past the page (readTree checks them only once popped)
+bool pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[20]) {
+    if (version >= 5) return crypto::hmacSha1(n.p + 4, kPage - 4, ik, 20, out), true;
     std::memset(out, 0, 20);
+    if (n.kind() > 1 || n.count() > 9) return false; // (10 slots fill the page: 0x338 + 10 x 20 = 0x400)
     const uint32_t m = n.kind() == 0 ? n.count() : n.count() + 1;
     for (uint32_t i = 0; i < m; ++i) {
         uint8_t msg[40];
@@ -110,6 +112,7 @@ void pageIcv(const uint8_t ik[20], uint32_t version, const Node& n, uint8_t out[
         std::memcpy(msg + 20, n.hash(int(i)), 20);
         crypto::hmacSha1(msg, 40, ik, 20, out);
     }
+    return true;
 }
 
 } // namespace
@@ -245,8 +248,9 @@ Failure Image::readTree(const std::vector<uint8_t>& db) {
     reached[rootPage] = 1;
     {
         uint8_t icv[20];
-        pageIcv(headerKey_, version_, node(rootPage), icv);
-        if (node(rootPage).parent() != 0xFFFFFFFF || std::memcmp(icv, db.data() + 0x38, 20) != 0) return fail(Failure::Corrupt, "files.db's root page");
+        if (!pageIcv(headerKey_, version_, node(rootPage), icv) || node(rootPage).parent() != 0xFFFFFFFF ||
+            std::memcmp(icv, db.data() + 0x38, 20) != 0)
+            return fail(Failure::Corrupt, "files.db's root page");
     }
     std::vector<Entry> found;
     while (!todo.empty()) {
@@ -260,8 +264,7 @@ Failure Image::readTree(const std::vector<uint8_t>& db) {
                 const uint32_t c = n.index(int(j));
                 uint8_t icv[20];
                 if (c >= pages || reached[c] || node(c).parent() != p) return fail(Failure::Corrupt, "files.db page " + std::to_string(p) + "'s children");
-                pageIcv(headerKey_, version_, node(c), icv);
-                if (std::memcmp(icv, n.hash(int(j)), 20) != 0) return fail(Failure::Corrupt, "files.db page " + std::to_string(c) + " doesn't check");
+                if (!pageIcv(headerKey_, version_, node(c), icv) || std::memcmp(icv, n.hash(int(j)), 20) != 0) return fail(Failure::Corrupt, "files.db page " + std::to_string(c) + " doesn't check");
                 reached[c] = 1;
                 todo.push_back(c);
             }
