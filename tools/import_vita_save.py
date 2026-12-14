@@ -10,6 +10,7 @@ import base64
 import binascii
 from collections import Counter
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import math
@@ -489,37 +490,176 @@ def convert(source, game):
 
 
 PENDING = ".vita-import-pending.json"  # an import in progress: removed once every file is in place
+# (a file made only where there is none - never over another, never through a link, a dangling one too)
+NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+
+
+def new_file(path, data):
+    """`data` into `path`, made by this call (FileExistsError: something is there); a failed write removes it"""
+    fd = os.open(path, NEW_FILE, 0o666)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+    except BaseException:
+        Path(path).unlink(missing_ok=True)
+        raise
+
+
+LOCK = ".vita-import.lock"  # (the game's own import and its recovery at start take it too: one in a profile at a time)
+
+
+def take_lock(destination):
+    """the profile's import lock, held until free_lock (the system lets go of it if this ends first); the file stays.
+    POSIX: flock, as the game's; Windows: its first byte, msvcrt.locking - the game's _locking"""
+    fd = os.open(destination / LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as err:
+        os.close(fd)
+        if os.name == "nt" or err.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+            raise InvalidSave(f"another import into {destination} is running (the game's or this tool's); "
+                              "try again once it has finished") from None
+        raise
+    return fd
+
+
+def free_lock(fd):
+    if os.name == "nt":
+        import msvcrt
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    os.close(fd)
+
+
+def pending_record(backup, outputs):
+    return (json.dumps({"backup": str(backup) if backup else None, "outputs": sorted(outputs)}, indent=2) + "\n").encode("utf-8")
+
+
+# An import that put every file in place but couldn't remove its marker: recorded finished beside it - the marker's own
+# bytes, written whole, then put in place. The game's import and its recovery at start write and read it too (kDone in
+# engine/src/platform/vita_import.hpp): a marker with a DONE of the same bytes is a finished import, and only its cleanup is
+# retried; a DONE of other bytes (left by an earlier import) is not that marker's
+DONE = ".vita-import-done.json"
+
+
+def mark_done(destination, stage, marker):
+    """`marker` (the marker's bytes) recorded finished in destination's DONE, written in `stage` first; False if it can't be"""
+    part = Path(stage) / DONE
+    try:
+        new_file(part, marker)
+        os.replace(part, destination / DONE)
+        return True
+    except OSError:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def finished_before(destination):
+    """the marker an earlier import left after putting every file in place, recorded finished (DONE): it, that record and
+    the stage it names removed - True. False if it isn't one recorded finished. InvalidSave if it still can't be removed"""
+    pending, done = destination / PENDING, destination / DONE
+    try:
+        if pending.is_symlink() or done.is_symlink() or not done.is_file() or done.read_bytes() != pending.read_bytes():
+            return False
+        record = json.loads(pending.read_bytes().decode("utf-8"))
+    except (OSError, ValueError):
+        return False
+    try:
+        pending.unlink()
+    except OSError as err:
+        raise InvalidSave(f"an earlier import into {destination} put every file in place, but {pending} still can't be "
+                          f"removed ({err}); delete it, then import again") from None
+    try:
+        done.unlink(missing_ok=True)
+    except OSError:  # (one left isn't a later marker's: its bytes are this one's)
+        pass
+    stage = record.get("stage") if isinstance(record, dict) else None  # (the game's import's stage, kept with its marker)
+    if (isinstance(stage, str) and stage.startswith(".vita-import-") and stage not in (PENDING, DONE, LOCK)
+            and not any(c in stage for c in "/\\:") and stage not in (".", "..")):
+        folder = destination / stage
+        if folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder, ignore_errors=True)
+    return True
 
 
 def install(outputs, destination, replace=False):
     destination = destination.resolve()
-    pending = destination / PENDING
-    if pending.exists():
-        raise InvalidSave(f"an earlier import into {destination} did not finish (see {pending}: its backup folder "
-                          "holds the saves it replaced); restore them or check the folder, then delete that file")
-    # (a link - dangling ones too, which exists() misses - would be replaced, not its target, and can't be backed up as is)
-    links = [name for name in outputs if (destination / name).is_symlink()]
-    if links:
-        raise InvalidSave("destination files are symbolic links: " + ", ".join(links) + "; replace them with plain files first")
-    existing = [name for name in outputs if (destination / name).exists()]
-    if existing and not replace:
-        raise InvalidSave("destination already contains " + ", ".join(existing) + "; use a new folder or --replace (backs up existing files)")
     destination.mkdir(parents=True, exist_ok=True)
-    backup = None
-    if existing:
-        backup = Path(tempfile.mkdtemp(prefix="vita-backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-"), dir=destination))
-        for name in existing:
-            shutil.copy2(destination / name, backup / name)
-    with tempfile.TemporaryDirectory(prefix=".vita-import-", dir=destination) as stage:
-        for name, text in outputs.items():
-            (Path(stage) / name).write_text(text, encoding="utf-8")
-        # (restore copies made before anything is replaced, so a rollback only renames)
-        if backup:
+    lock = take_lock(destination)  # (held until every file is in place and the marker gone, or all is undone)
+    try:
+        return install_locked(outputs, destination, replace)
+    finally:
+        free_lock(lock)
+
+
+def install_locked(outputs, destination, replace):
+    pending = destination / PENDING
+    # (the marker taken first, before the folder is looked at: one import at a time owns it - another
+    # finding it there stops - and only that one removes it. Whole, or removed again if it can't be)
+    marker = pending_record(None, outputs)
+    try:
+        try:
+            new_file(pending, marker)
+        except FileExistsError:
+            if not finished_before(destination):  # (one recorded finished: cleared, and this import goes on)
+                raise
+            new_file(pending, marker)
+    except FileExistsError:
+        raise InvalidSave(f"an earlier import into {destination} did not finish, or one is running (see {pending}: "
+                          "its backup folder holds the saves it replaced); restore them or check the folder, then "
+                          "delete that file") from None
+    try:
+        # (an earlier import's finished record, its marker gone: never this one's)
+        (destination / DONE).unlink(missing_ok=True)
+        # (a link - dangling ones too, which exists() misses - would be replaced, not its target, and can't be backed up as is)
+        links = [name for name in outputs if (destination / name).is_symlink()]
+        if links:
+            raise InvalidSave("destination files are symbolic links: " + ", ".join(links) + "; replace them with plain files first")
+        existing = [name for name in outputs if (destination / name).exists()]
+        if existing and not replace:
+            raise InvalidSave("destination already contains " + ", ".join(existing) + "; use a new folder or --replace (backs up existing files)")
+        backup = None
+        if existing:
+            backup = Path(tempfile.mkdtemp(prefix="vita-backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-"), dir=destination))
             for name in existing:
-                shutil.copy2(backup / name, Path(stage) / (name + ".restore"))
-        # (written before the first replacement: an interrupted import is found by the next one)
-        pending.write_text(json.dumps({"backup": str(backup) if backup else None, "outputs": sorted(outputs)}, indent=2) + "\n",
-                           encoding="utf-8")
+                shutil.copy2(destination / name, backup / name)
+            # (the marker names it before the first replacement: written whole beside, then put over this
+            # import's own marker)
+            record = Path(tempfile.mkdtemp(prefix=".vita-import-", dir=destination)) / PENDING
+            try:
+                marker = pending_record(backup, outputs)
+                new_file(record, marker)
+                os.replace(record, pending)
+            finally:
+                record.unlink(missing_ok=True)
+                record.parent.rmdir()
+        # (the stage made under the same guard: if it can't be, the marker goes - nothing replaced yet)
+        stage = tempfile.mkdtemp(prefix=".vita-import-", dir=destination)
+    except BaseException:
+        pending.unlink(missing_ok=True)  # (nothing replaced yet)
+        raise
+    try:
+        try:
+            for name, text in outputs.items():
+                (Path(stage) / name).write_text(text, encoding="utf-8")
+            # (restore copies made before anything is replaced, so a rollback only renames)
+            if backup:
+                for name in existing:
+                    shutil.copy2(backup / name, Path(stage) / (name + ".restore"))
+        except BaseException:
+            pending.unlink(missing_ok=True)  # (nothing replaced yet)
+            raise
         written = []
         try:
             for name in outputs:
@@ -530,10 +670,11 @@ def install(outputs, destination, replace=False):
                         os.link(src, dst)
                     except FileExistsError:
                         raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
-                    except OSError:  # (no hard links here: the check again, then the rename)
-                        if dst.exists() or dst.is_symlink():
+                    except OSError:  # (no hard links here: made only where nothing is - never a rename over one)
+                        try:
+                            new_file(dst, src.read_bytes())
+                        except FileExistsError:
                             raise InvalidSave(f"{dst} appeared during the import; nothing of it was kept")
-                        src.replace(dst)
                 else:
                     src.replace(dst)
                 written.append(name)
@@ -553,7 +694,23 @@ def install(outputs, destination, replace=False):
             else:
                 pending.unlink()
             raise
-    pending.unlink()
+        # (every file in place: the import done - the marker goes now, before the stage's removal can fail; one that
+        # can't go is told, not called a failed import, and recorded finished: the next import, or the game's next start,
+        # removes it)
+        try:
+            pending.unlink()
+        except OSError as err:
+            if mark_done(destination, stage, marker):
+                print(f"The saves are imported, but {pending} could not be removed ({err}); it is recorded as finished, "
+                      "and the next import or the game's next start removes it", file=sys.stderr)
+            else:
+                print(f"The saves are imported, but {pending} could not be removed ({err}); delete it before the next import",
+                      file=sys.stderr)
+    finally:
+        try:
+            shutil.rmtree(stage)
+        except OSError as err:  # (a leftover of its own: the import's outcome stands)
+            print(f"The import's staging folder {stage} could not be removed ({err}); it can be deleted", file=sys.stderr)
     return backup
 
 

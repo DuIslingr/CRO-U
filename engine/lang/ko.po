@@ -146,16 +146,16 @@ msgid "None"
 msgstr "없음"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "게임 데이터"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0} (다음 실행 시)"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0} (찾을 수 없음)"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "게임 데이터"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -167,8 +167,13 @@ msgstr "Vita판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "결정: Vita판의 PCSG00499 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 없음"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "결정: Vita판의 PCSG00499 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "게임 폴더의 vita/에 있는 Vita판(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -180,8 +185,13 @@ msgstr "Android판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 없음"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "게임 폴더의 android/에 있는 Android판(텍스처와 전용 그림). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -554,6 +564,20 @@ msgstr "이 GPU에서는 FSR 3.1을 실행할 수 없습니다"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX는 Apple 기술이라 macOS 전용입니다"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Vita 세이브 가져오기가 중단되어 일부만 완료되었습니다. 일부 세이브는 가져온 것이고, 나머지는 이전 세이브 그대로입니다. 다음 실행 시 완료를 다시 시도합니다."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"가져오기 전의 세이브 위치:\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

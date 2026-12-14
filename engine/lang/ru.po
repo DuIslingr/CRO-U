@@ -149,16 +149,16 @@ msgid "None"
 msgstr "Нет"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Данные игры"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0} (после перезапуска)"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0} (не найдено)"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Данные игры"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -170,9 +170,15 @@ msgstr "Игра запущена только из копии Vita: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Enter: папка PCSG00499 копии Vita — её текстуры, голоса, музыка и скрипты; влево / вправо: нет"
+"Enter: папка PCSG00499 копии Vita — её текстуры, голоса, музыка и скрипты; влево / вправо: вкл. или выкл."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"Копия Vita в папке vita/ игры — её текстуры, голоса, музыка и скрипты; влево / вправо: вкл. или выкл."
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -184,9 +190,15 @@ msgstr "Игра запущена только из копии Android: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Enter: папка с main.*.obb и APK копии Android — её текстуры и графика, которой больше нигде нет; влево / вправо: нет"
+"Enter: папка с main.*.obb и APK копии Android — её текстуры и графика, которой больше нигде нет; влево / вправо: вкл. или выкл."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"Копия Android в папке android/ игры — её текстуры и графика, которой больше нигде нет; влево / вправо: вкл. или выкл."
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -575,6 +587,20 @@ msgstr "эта видеокарта не поддерживает FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX — технология Apple, только для macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+"Импорт сохранений Vita был прерван и завершён лишь частично: часть сохранений уже импортирована, остальные остались прежними. Игра попробует завершить его при следующем запуске."
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"Сохранения, сделанные до импорта, находятся в\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

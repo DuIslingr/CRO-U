@@ -1427,6 +1427,15 @@ bool gameBundle(const SetupGame& g, std::FILE* f, const std::string& bundle, con
     return named;
 }
 
+// the name an unpacked bundle's entry gets in android/: an APK's without the package in it carries it in front
+// ("com.square_enix.chaosringsomega.googleplay.base.apk") - android/ can be a game folder the other ports share, and
+// their bundles' APKs have the same names (base.apk, split_config.*.apk): one's would replace another's
+std::string bundleOut(const SetupGame& g, const std::string& entry) {
+    const std::string n = baseName(entry), pkg = lowered(g.package);
+    if (pkg.empty() || !endsWith(lowered(n), ".apk") || lowered(n).find(pkg) != std::string::npos) return n;
+    return std::string(g.package) + "." + n;
+}
+
 // `bundle`'s OBB and APKs unpacked into `dest` (each by its .cro.part, those there already at their size
 // kept); `made` what was written, `kept` what it replaced (set aside). A .zip without the game's OBB isn't one, nor a
 // bundle not shown to be this game's (gameBundle: `other` then - nothing written)
@@ -1454,10 +1463,10 @@ bool unbundleAndroid(const SetupGame& g, const std::string& bundle, const std::s
     uint64_t total = 0, done = 0;
     std::vector<ZipEntry> todo;
     for (const ZipEntry& e : parts)
-        if (fileBytes(dest + baseName(e.name)) != e.size || e.size == 0) todo.push_back(e), total += e.size; // (unpacked before: kept)
+        if (fileBytes(dest + bundleOut(g, e.name)) != e.size || e.size == 0) todo.push_back(e), total += e.size; // (unpacked before: kept)
     bool ok = true;
     for (const ZipEntry& e : todo) {
-        const std::string to = dest + baseName(e.name), part = partOf(to);
+        const std::string to = dest + bundleOut(g, e.name), part = partOf(to);
         ok = unpackEntry(f, e, part, error, [&](uint64_t n) {
             if (progress && total) progress(double(done + n) / double(total));
         });

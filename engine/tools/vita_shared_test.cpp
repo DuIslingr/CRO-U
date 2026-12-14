@@ -287,7 +287,8 @@ int main() {
         const std::string mine = zipOf({{"base.apk", "NEW"}, {"meta.sai_v2.json", "{\"package\":\"com.square_enix.chaosringsomega.googleplay\"}"}});
         write(a + "mine.apks", mine);
         cr::installDroppedAndroid(g, s, true);
-        check(text(a + "base.apk") == "NEW" && !has(a + ".cro.unpack"), "a bundle its metadata names as CRO's unpacked");
+        check(text(a + "com.square_enix.chaosringsomega.googleplay.base.apk") == "NEW" && text(a + "base.apk") == "MINE" &&
+                  !has(a + ".cro.unpack"), "a bundle its metadata names as CRO's unpacked, its APK under the package's name");
     }
 
     // the fan translation found in translation/: never in a setup's leftover folder (hidden, .part, .old - any port's),

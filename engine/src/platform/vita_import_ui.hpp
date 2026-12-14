@@ -129,7 +129,10 @@ struct Session {
             }
             std::string backup;
             try {
-                backup = install(plan, profile);
+                std::string leftover;
+                backup = install(plan, profile, {}, &leftover);
+                if (!leftover.empty()) // (imported: the next start removes the marker once it finds every file in place)
+                    SDL_Log("vita import: %s", leftover.c_str());
                 succeeded = true;
             } catch (const std::exception &e) {
                 succeeded = false;
