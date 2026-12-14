@@ -297,9 +297,11 @@ int main() {
         for (const char* f : {".unpack/sys.evt", ".cro.unpack/x/sys.evt", "en.part/sys.evt", "en.old/sys.evt", "en.cro.old/cro.psarc"}) put(t + f);
         put(t + "en/CRO/resources/cro.psarc");
         bool loose = true;
-        check(cr::findFanTranslation({t}, loose) == t + "en/CRO/resources/cro.psarc" && !loose, "the translation in place, not a leftover's");
+        // (as paths: Windows gives the folders below the root with its own separator)
+        const auto same = [](const std::string& x, const std::string& y) { return fs::u8path(x).lexically_normal() == fs::u8path(y).lexically_normal(); };
+        check(same(cr::findFanTranslation({t}, loose), t + "en/CRO/resources/cro.psarc") && !loose, "the translation in place, not a leftover's");
         put(t + "es/sys.evt");
-        check(cr::findFanTranslation({t}, loose) == t + "es/sys.evt" && loose, "a language's folder of loose files found");
+        check(same(cr::findFanTranslation({t}, loose), t + "es/sys.evt") && loose, "a language's folder of loose files found");
         check(!cr::leftoverFolder("en") && !cr::leftoverFolder("pt-BR") && cr::leftoverFolder("es.PART") && cr::leftoverFolder(".unpack"),
               "leftover folders told apart");
     }
