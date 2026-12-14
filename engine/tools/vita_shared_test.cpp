@@ -1,15 +1,52 @@
 // The Prequel Trilogy's vita/PCSG00457/ shared with the other ports (one game folder: an AppImage's, /Applications):
 // a CRO Vita setup keeps CR1-U's, CR2-U's and CR3-U's folders and programs there, a copy that doesn't read leaves the
 // one there before as it was, a setup cut short gives the carried parts back, and a PCSG00457/ without CRO in it isn't
-// taken for CRO's copy. Synthetic files alone, in a temp folder; the setup answered as importCopy answers it (no windows)
+// taken for CRO's copy; the start's sweep and the records of files dropped in touch CRO's own names alone (setup.hpp),
+// never the other ports'. Synthetic files alone, in a temp folder; the setup answered as importCopy answers it (no windows)
+#include "platform/paths.hpp"
 #include "platform/setup.hpp"
 
 #include <SDL3/SDL.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+// a zip of `files` (name, contents), stored - as an .apks / .xapk is one
+std::string zipOf(const std::vector<std::pair<std::string, std::string>>& files) {
+    const auto crc32 = [](const std::string& d) {
+        uint32_t c = 0xffffffffu;
+        for (unsigned char b : d) {
+            c ^= b;
+            for (int k = 0; k < 8; ++k) c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1u)));
+        }
+        return ~c;
+    };
+    std::string out, dir;
+    const auto le = [](std::string& s, uint32_t v, int n) {
+        for (int k = 0; k < n; ++k) s += char((v >> (8 * k)) & 0xff);
+    };
+    for (const auto& [name, data] : files) {
+        const uint32_t at = uint32_t(out.size()), crc = crc32(data), size = uint32_t(data.size());
+        le(out, 0x04034b50, 4), le(out, 20, 2), le(out, 0, 2), le(out, 0, 2), le(out, 0, 4), le(out, crc, 4), le(out, size, 4), le(out, size, 4);
+        le(out, uint32_t(name.size()), 2), le(out, 0, 2), out += name + data;
+        le(dir, 0x02014b50, 4), le(dir, 20, 2), le(dir, 20, 2), le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 4), le(dir, crc, 4), le(dir, size, 4);
+        le(dir, size, 4), le(dir, uint32_t(name.size()), 2), le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 4), le(dir, at, 4);
+        dir += name;
+    }
+    const uint32_t at = uint32_t(out.size());
+    out += dir;
+    le(out, 0x06054b50, 4), le(out, 0, 2), le(out, 0, 2), le(out, uint32_t(files.size()), 2), le(out, uint32_t(files.size()), 2);
+    le(out, uint32_t(dir.size()), 4), le(out, at, 4), le(out, 0, 2);
+    return out;
+}
+} // namespace
 
 int main() {
     namespace fs = std::filesystem;
@@ -147,6 +184,150 @@ int main() {
     fs::remove(fs::u8path(other + "vita/PCSG00457/CRO.self"), ec), put(other + "vita/PCSG00499/eboot.bin");
     check(cr::vitaHoldsCopy(g, other), "CRO's own release beside it");
     check(cr::vitaHoldsCopy(g, game), "this game's copy");
+    fs::remove(fs::u8path(other + "vita/PCSG00499/eboot.bin"), ec), fs::remove(fs::u8path(other + "vita/PCSG00499"), ec);
+    put(other + "vita/PCSG00502.part/eboot.bin"), put(other + "vita/PCSG00502.cr3.old/eboot.bin");
+    check(!cr::vitaHoldsCopy(g, other), "another port's staged or set-aside copy isn't CRO's");
+    put(other + "vita/PCSG00499.cro.part/eboot.bin");
+    check(!cr::vitaHoldsCopy(g, other), "nor CRO's own staged one");
+    put(other + "vita/PCSG00499.cro.old/eboot.bin");
+    check(cr::vitaHoldsCopy(g, other), "CRO's copy set aside is");
+
+    // the start's sweep (setup.hpp's names) in a game folder the other ports share: their leftovers - and an earlier
+    // build's untagged ones that could be theirs - left as they are; CRO's own, tagged or of a name only CRO's, cleaned
+    {
+        g.iosApp = "ChaosRingsOmega", g.package = "com.square_enix.chaosringsomega.googleplay";
+        const std::string s = (root / "swept").u8string() + "/";
+        const std::string obb = "main.110.com.square_enix.chaosringsomega.googleplay.obb";
+        const char* const theirs[] = {".picked/picked1.ipa", "ios/ChaosRings.app.part/x", "ios/ChaosRings.app.old/x", "ios/ChaosRingsHD.app.cr1.part/x",
+                                      "ios/.unpacked", "android/base.apk.part", "android/base.apk.old/x", "android/main.1.com.square_enix.chaosrings2.obb.part",
+                                      "vita/.unpack/x", "vita/.addon.part/x", "vita/.unpacked", "vita/PCSG00502.part/x", "vita/PCSG00502.old/x",
+                                      "vita/PCSG00502.cr3.old/x", "translation/en.part/x", "translation/en.old/x", "translation/.unpack/x",
+                                      "translation/.unpacked", "translation/PCSG00502.cr3.part/x"};
+        for (const char* f : theirs) put(s + f);
+        const std::string mine[] = {".cro.picked", "ios/ChaosRingsOmegaHDeng.app.cro.part", "ios/ChaosRingsOmegaHDeng.app.part",
+                                    "android/" + obb + ".cro.part", "android/com.square_enix.chaosringsomega.googleplay.apk.part", "vita/.cro.unpack",
+                                    "vita/.cro.addon.part", "vita/PCSG00499.cro.part", "vita/PCSG00499.part", "translation/.cro.unpack",
+                                    "translation/en.cro.part", "translation/PCSG00499.part"};
+        for (const std::string& f : mine) put(s + f + "/x");
+        // (set aside: put back where nothing took the place - a folder, android/'s file -, else gone)
+        put(s + "vita/PCSG00499.cro.old/eboot.bin"), put(s + "translation/en/new.txt"), put(s + "translation/en.cro.old/old.txt");
+        put(s + "android/" + obb + ".cro.old"), put(s + "ios/ChaosRingsOmegaHDeng.app.old/old.txt");
+        put(s + "vita/.cro.unpacked"), put(s + "ios/.cro.unpacked"); // (records: kept)
+        cr::sweepLeftovers(g, s);
+        bool kept = true;
+        for (const char* f : theirs) kept = kept && has(s + f);
+        check(kept, "the other ports' leftovers, and untagged ones that could be theirs, kept");
+        bool gone = true;
+        for (const std::string& f : mine) gone = gone && !has(s + f);
+        check(gone, "CRO's own leftovers swept, tagged and an earlier build's of CRO's names");
+        check(has(s + "vita/PCSG00499/eboot.bin") && !has(s + "vita/PCSG00499.cro.old"), "CRO's copy set aside put back");
+        check(has(s + "translation/en/new.txt") && !has(s + "translation/en/old.txt") && !has(s + "translation/en.cro.old"),
+              "one set aside beside its new copy gone");
+        check(has(s + "android/" + obb) && !has(s + "android/" + obb + ".cro.old"), "android/'s file set aside put back");
+        check(has(s + "ios/ChaosRingsOmegaHDeng.app/old.txt"), "an earlier build's untagged one of CRO's app put back");
+        check(has(s + "vita/.cro.unpacked") && has(s + "ios/.cro.unpacked"), "the records kept");
+        // the trilogy's shared PCSG00457.part / .old: as ever - swept, put back -, but not while another port's setup holds it
+        put(s + "vita/PCSG00457.part/CR1.self"), put(s + "vita/PCSG00457.old/CR1/marker.txt");
+        {
+            const cr::FileLock busy(s + "vita/PCSG00457.lock");
+            cr::sweepLeftovers(g, s);
+            check(has(s + "vita/PCSG00457.part/CR1.self") && has(s + "vita/PCSG00457.old/CR1/marker.txt"), "a running setup's trilogy files left to it");
+        }
+        cr::sweepLeftovers(g, s);
+        check(!has(s + "vita/PCSG00457.part") && has(s + "vita/PCSG00457/CR1/marker.txt") && !has(s + "vita/PCSG00457.old"),
+              "the trilogy's .part swept, its .old put back");
+    }
+
+    // the records of files dropped in: this port's own (.cro.unpacked); the untagged .unpacked - any port's - honoured
+    // alone where CRO's copy of that kind is in place, never written
+    {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen"); // (the progress window: none to be seen)
+        const std::string s = (root / "records").u8string() + "/";
+        const auto text = [](const std::string& path) {
+            std::ifstream f(fs::u8path(path), std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        };
+        const auto write = [&](const std::string& path, const std::string& body) { // (bytes as they are: a zip has NULs)
+            fs::create_directories(fs::u8path(path).parent_path(), ec);
+            std::ofstream(fs::u8path(path), std::ios::binary) << body;
+        };
+        // (CR2-U listed CR1's .ipa - or this one's - as not its game: no CRO copy here, so it is looked at once more)
+        put(s + "ios/other.ipa"), write(s + "ios/.unpacked", "other.ipa 1\n");
+        check(!cr::installDroppedIpa(g, s, true), "a .ipa that isn't CRO's not put in");
+        check(text(s + "ios/.cro.unpacked") == "other.ipa 1\n", "another port's record ignored with no copy in place: tried, listed in CRO's own");
+        check(text(s + "ios/.unpacked") == "other.ipa 1\n", "the untagged record left as it was");
+        cr::installDroppedIpa(g, s, true);
+        check(text(s + "ios/.cro.unpacked") == "other.ipa 1\n", "tried once");
+#ifdef CR_HAVE_LIBARCHIVE
+        g.patchOk = [](const std::string& p) { return SDL_GetPathInfo((p + "sys.evt").c_str(), nullptr); };
+        put(s + "translation/old.zip"), write(s + "translation/.unpacked", "old.zip 1\n");
+        put(s + "translation/en.cro.part/sys.evt"); // (a staged one: no translation in place)
+        cr::installDroppedPatch(g, s, true);
+        check(text(s + "translation/.cro.unpacked") == "old.zip 1\n", "no translation in place: an archive another build listed tried");
+        fs::remove(fs::u8path(s + "translation/.cro.unpacked"), ec);
+        put(s + "translation/en/sys.evt"); // (CRO's translation in place)
+        check(!cr::installDroppedPatch(g, s, true) && !has(s + "translation/.cro.unpacked"),
+              "an earlier build's record honoured with CRO's translation in place: not unpacked again");
+        put(s + "translation/new.zip");
+        cr::installDroppedPatch(g, s, true);
+        check(text(s + "translation/.cro.unpacked") == "new.zip 1\n" && text(s + "translation/.unpacked") == "old.zip 1\n",
+              "one not listed tried, listed in CRO's own record alone");
+        g.patchOk = nullptr;
+#endif
+        // (a dropped bundle not shown to be CRO's - another game's .apks, its base.apk any game's name -: nothing of it
+        // unpacked over CRO's own, listed so it isn't tried again)
+        const std::string a = s + "android/";
+        write(a + "base.apk", "MINE");
+        const std::string other = zipOf({{"base.apk", "OTHER"}, {"meta.sai_v2.json", "{\"package\":\"com.square_enix.chaosrings2\"}"}});
+        write(a + "other.apks", other);
+        check(!cr::installDroppedAndroid(g, s, true), "another game's bundle not put in");
+        check(text(a + "base.apk") == "MINE" && !has(a + "base.apk.cro.old") && !has(a + ".cro.unpack"), "nothing of it written over CRO's");
+        check(text(a + ".cro.unpacked") == "other.apks " + std::to_string(other.size()) + "\n", "listed: not tried again");
+        // (one whose metadata names CRO's package: unpacked)
+        const std::string mine = zipOf({{"base.apk", "NEW"}, {"meta.sai_v2.json", "{\"package\":\"com.square_enix.chaosringsomega.googleplay\"}"}});
+        write(a + "mine.apks", mine);
+        cr::installDroppedAndroid(g, s, true);
+        check(text(a + "base.apk") == "NEW" && !has(a + ".cro.unpack"), "a bundle its metadata names as CRO's unpacked");
+    }
+
+    // the fan translation found in translation/: never in a setup's leftover folder (hidden, .part, .old - any port's),
+    // a stale sys.evt there shallower than the one in place
+    {
+        const std::string t = (root / "fan").u8string() + "/translation/";
+        for (const char* f : {".unpack/sys.evt", ".cro.unpack/x/sys.evt", "en.part/sys.evt", "en.old/sys.evt", "en.cro.old/cro.psarc"}) put(t + f);
+        put(t + "en/CRO/resources/cro.psarc");
+        bool loose = true;
+        // (as paths: Windows gives the folders below the root with its own separator)
+        const auto same = [](const std::string& x, const std::string& y) { return fs::u8path(x).lexically_normal() == fs::u8path(y).lexically_normal(); };
+        check(same(cr::findFanTranslation({t}, loose), t + "en/CRO/resources/cro.psarc") && !loose, "the translation in place, not a leftover's");
+        put(t + "es/sys.evt");
+        check(same(cr::findFanTranslation({t}, loose), t + "es/sys.evt") && loose, "a language's folder of loose files found");
+        check(!cr::leftoverFolder("en") && !cr::leftoverFolder("pt-BR") && cr::leftoverFolder("es.PART") && cr::leftoverFolder(".unpack"),
+              "leftover folders told apart");
+    }
+
+    // the sweep's backups: a file one (android/'s, one of a set) rolled back over the new; a <name>.cro.old/ an earlier
+    // sweep - or another port's - put back as <name>.cro/: renamed back where nothing took its place, else left
+    {
+        const std::string s = (root / "aside").u8string() + "/";
+        const std::string obb = s + "android/main.110.com.square_enix.chaosringsomega.googleplay.obb";
+        const auto text = [](const std::string& path) {
+            std::ifstream f(fs::u8path(path), std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        };
+        put(obb), fs::create_directories(fs::u8path(s + "android"), ec);
+        std::ofstream(fs::u8path(obb + ".cro.old"), std::ios::binary) << "ORIG";
+        put(s + "vita/PCSG00499.cro/eboot.bin"), put(s + "translation/en.cro/sys.evt");
+        put(s + "ios/ChaosRingsOmegaHDeng.app/new.txt"), put(s + "ios/ChaosRingsOmegaHDeng.app.cro/old.txt");
+        put(s + "android/base.apk.cro/x"), put(s + "vita/notes.cro");
+        cr::sweepLeftovers(g, s);
+        check(text(obb) == "ORIG" && !has(obb + ".cro.old"), "a file set aside rolled back over the new");
+        check(has(s + "vita/PCSG00499/eboot.bin") && !has(s + "vita/PCSG00499.cro") && has(s + "translation/en/sys.evt"),
+              "a <name>.cro/ an older sweep left renamed back");
+        check(has(s + "ios/ChaosRingsOmegaHDeng.app/new.txt") && has(s + "ios/ChaosRingsOmegaHDeng.app.cro/old.txt"),
+              "one whose name is taken left as it is");
+        check(has(s + "android/base.apk.cro/x") && has(s + "vita/notes.cro"), "android/'s, and a file, not taken for one");
+    }
     fs::remove_all(root, ec);
     std::printf("vita shared: %d problems\n", problems);
     return problems ? 1 : 0;

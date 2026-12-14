@@ -3,7 +3,10 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <tuple>
 
 namespace cr {
 
@@ -27,9 +30,9 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part/ (an import
-// still being copied, or cut short: its sys.evt there before the rest) and <name>.old/ (the copy it replaces, set aside
-// till the new one is in)
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.cro.part/ (an
+// import still being copied, or cut short: its sys.evt there before the rest) and <name>.cro.old/ (the copy it replaces,
+// set aside till the new one is in) - nor any port's, nor an earlier build's: whatever ends .part, .old (setup.hpp)
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
@@ -101,6 +104,36 @@ std::vector<std::string> releaseFolders(const char* kind) {
         }
     }
     return out;
+}
+
+bool leftoverFolder(const std::string& name) {
+    if (name.empty() || name[0] == '.') return true;
+    std::string n = name;
+    for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return (n.size() > 5 && n.compare(n.size() - 5, 5, ".part") == 0) || (n.size() > 4 && n.compare(n.size() - 4, 4, ".old") == 0);
+}
+
+std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose) {
+    loose = false;
+    for (const std::string& root : roots) {
+        std::error_code ec;
+        const std::filesystem::path r = std::filesystem::u8path(root);
+        if (std::filesystem::is_regular_file(r, ec)) return loose = r.filename() == "sys.evt", root;
+        std::vector<std::tuple<int, int, std::string>> hits; // (depth, archive?, path)
+        std::filesystem::recursive_directory_iterator it(r, std::filesystem::directory_options::skip_permission_denied, ec), end;
+        for (; it != end && !ec; it.increment(ec)) {
+            if (it.depth() >= 5) it.disable_recursion_pending();
+            const std::string f = it->path().filename().u8string();
+            if (it->is_directory(ec)) { // (a setup's leftover - this port's or another's, a stale sys.evt in it -: not looked in)
+                if (leftoverFolder(f)) it.disable_recursion_pending();
+                continue;
+            }
+            if ((f == "sys.evt" || f == "cro.psarc") && it->is_regular_file(ec)) hits.push_back({it.depth(), f == "cro.psarc", it->path().u8string()});
+        }
+        std::sort(hits.begin(), hits.end());
+        if (!hits.empty()) return loose = !std::get<1>(hits.front()), std::get<2>(hits.front());
+    }
+    return {};
 }
 
 std::string findDataDir(int argc, char** argv) {
