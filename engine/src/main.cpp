@@ -96,6 +96,7 @@ static cr::SetupGame crSetupGame() {
     setup.trilogyAddon = "DIESELOM00ADDCON"; // (the Prequel Trilogy keeps the game's data in its add-on)
     setup.obbHint = "main.110.com.square_enix.chaosringsomega.googleplay.obb";
     setup.package = "com.square_enix.chaosringsomega.googleplay";
+    setup.iosApp = "ChaosRingsOmega"; // (the iPad's ChaosRingsOmegaHDeng.app)
     setup.iosOk = [](const std::string& p) {
         const char* args[] = {"chaosringsomega", "--data", p.c_str()};
         return !cr::findDataDir(3, const_cast<char**>(args)).empty();
@@ -238,33 +239,9 @@ int setUpCopy(const char* copy, bool locked, std::string& why, bool& notACopy, c
     if (locked) {
         lock = std::make_unique<PrepareLock>(folder + "prepare.lock");
         if (!lock->held) return why = "Another setup of the game is running. Let it finish, then try again.", -1;
-        // (a run cut short - cancelled, the PC turned off -: its half-made folders gone - the trilogy's other games' parts a
-        // Vita setup carried into its PCSG00457.part/ put back first, kept with it if they can't be -, and a copy set aside
-        // as <name>.old/ till the new one was in: put back where the new one isn't there, else gone)
-        // (the trilogy's shared vita/PCSG00457/: its sweep under the four ports' lock - another port's setup there
-        // now, between its renames, has a .part, an .addon.part and a PCSG00457.old that are no leftovers: left to it)
-        std::unique_ptr<cr::FileLock> shared;
-        bool vitaFree = true;
-        if (*crSetupGame().trilogyDir && fs::is_directory(fs::u8path(folder + "vita"), ec))
-            shared = std::make_unique<cr::FileLock>(folder + "vita/PCSG00457.lock"), vitaFree = !shared->busy;
-        const bool uncarried = vitaFree && cr::vitaUncarry(crSetupGame(), folder, shared && shared->held);
-        for (const char* kind : {"ios", "android", "vita", "translation"}) {
-            const fs::path dir = fs::u8path(folder + kind);
-            if (!fs::is_directory(dir, ec) || (!vitaFree && SDL_strcmp(kind, "vita") == 0)) continue;
-            std::vector<fs::path> olds;
-            for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
-                const std::string name = e.path().filename().u8string();
-                if (!uncarried && SDL_strcmp(kind, "vita") == 0 && name == "PCSG00457.part") continue;
-                if ((name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) || name == ".unpack" || name == ".addon.part") fs::remove_all(e.path(), ec);
-                else if (name.size() > 4 && name.compare(name.size() - 4, 4, ".old") == 0 && fs::is_directory(e.path(), ec)) olds.push_back(e.path());
-            }
-            for (const fs::path& old : olds) {
-                const fs::path back = fs::path(old).replace_extension();
-                if (!fs::exists(fs::symlink_status(back, ec))) fs::rename(old, back, ec);
-                else fs::remove_all(old, ec);
-            }
-        }
-        fs::remove_all(fs::u8path(folder + ".picked"), ec);
+        // (a run cut short - cancelled, the PC turned off -: its leftovers gone, this port's alone - the game folder can be
+        // the other ports' too: platform/setup.hpp's names)
+        cr::sweepLeftovers(crSetupGame(), folder);
     }
     const std::string doneFile = folder + "prepared.txt";
     std::string was;

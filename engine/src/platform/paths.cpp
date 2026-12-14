@@ -27,9 +27,9 @@ bool looksLikeData(const std::string& dir) {
     return SDL_GetPathInfo((dir + "sys.evt").c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.part/ (an import
-// still being copied, or cut short: its sys.evt there before the rest) and <name>.old/ (the copy it replaces, set aside
-// till the new one is in)
+// the folders in `dir` (each with its separator), sorted - not the setup's own unfinished ones: <name>.cro.part/ (an
+// import still being copied, or cut short: its sys.evt there before the rest) and <name>.cro.old/ (the copy it replaces,
+// set aside till the new one is in) - nor any port's, nor an earlier build's: whatever ends .part, .old (setup.hpp)
 std::vector<std::string> subfolders(const std::string& dir) {
     std::vector<std::string> out;
     int count = 0;
