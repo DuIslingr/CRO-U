@@ -121,6 +121,11 @@ Plan prepareArchive(const std::string &source, const std::string &scratch, const
         throw Error("No profile folder to unpack into.");
     const fs::path base = fs::u8path(scratch);
     fs::create_directories(base);
+    // (the profile's import lock, held until this returns: another run's preparation - its folder, swept below as one
+    // left by a run that was killed - is never in progress while this one sweeps)
+    const ImportLock lock(base);
+    if (!lock.held)
+        throw Error(lock.busy ? "Another import into this profile is running." : "Cannot make a folder to unpack into.");
     { // (an import's folder left by one that was killed)
         std::error_code ec;
         std::vector<fs::path> stale;

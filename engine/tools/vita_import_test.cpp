@@ -297,6 +297,14 @@ int main(int argc, char **argv) {
             check(prepareArchive(utf8(zipped), utf8(profile), "cr3").files.at("save1.txt").find("area d0502") != std::string::npos,
                   "Archive import of another game's save");
             check(leftovers(profile) == 0, "Archive import folder left behind");
+            { // (another run's preparation under way - the profile's import lock held, its folder there -: refused, its folder kept)
+                const ImportLock other(profile);
+                check(other.held, "The import lock taken");
+                fs::create_directories(profile / ".vita-import-archive-another-run");
+                rejects([&] { prepareArchive(zipped.u8string(), profile.u8string(), "cr3"); });
+                check(fs::exists(profile / ".vita-import-archive-another-run"), "Another run's archive preparation swept");
+            }
+            fs::remove_all(profile / ".vita-import-archive-another-run");
             Session ui;
             ui.game = "omega";
             ui.scratch = utf8(profile);
@@ -425,6 +433,43 @@ int main(int argc, char **argv) {
             write(saved / "save2.txt", "old save2.txt"); // (as the import found it: the backup's)
             check(resume(saved.u8string()).outcome == Resumed::Finished && content(saved / "save2.txt") == "new 2",
                   "A slot as the import found it wasn't finished");
+            // a slot the import backed up, deleted since (a start that couldn't finish it, then the title's Delete): not
+            // put back by it - the import replaces in one step, so a backed-up slot found gone was deleted, not cut short
+            const fs::path deleted = stopped("interrupted-deleted-since");
+            fs::remove(deleted / "save2.txt");
+            check(resume(deleted.u8string()).outcome == Resumed::Partial && !fs::exists(deleted / "save2.txt") &&
+                      content(deleted / "save3.txt") == "old save3.txt" && fs::exists(deleted / kPending),
+                  "A slot deleted since the import began was put back by it");
+            // an import that put every file in place but couldn't remove its marker, recorded finished (kDone: the marker's
+            // bytes): the next start only removes the marker, the record and the stage - a slot saved since kept, not
+            // taken for a half-finished import
+            const fs::path recorded = root / "interrupted-recorded-finished";
+            fs::create_directory(recorded);
+            for (const char *n : {"save1.txt", "save2.txt", "save3.txt"})
+                write(recorded / n, std::string("old ") + n);
+            check(installStopped(argv[0], recorded, 4) == 7, "The interrupted import didn't stop where it was asked to");
+            write(recorded / kDone, content(recorded / kPending));
+            write(recorded / "save2.txt", "played since");
+            const Resumed finishedBefore = resume(recorded.u8string());
+            check(finishedBefore.outcome == Resumed::Finished && content(recorded / "save2.txt") == "played since" &&
+                      !fs::exists(recorded / kPending) && !fs::exists(recorded / kDone) &&
+                      only(recorded, ".vita-import-").empty(),
+                  "An import recorded finished not just cleaned up at the next start");
+            // a finished record of other bytes (an earlier import's, left over): not this marker's
+            const fs::path staleDone = stopped("interrupted-stale-done");
+            write(staleDone / kDone, "{\"another\": 1}\n");
+            write(staleDone / "save2.txt", "played since");
+            check(resume(staleDone.u8string()).outcome == Resumed::Partial && fs::exists(staleDone / kPending),
+                  "Another marker's finished record taken for this one's");
+            // the desktop tool's marker, recorded finished by the tool: removed, its files as they are
+            const fs::path toolDone = root / "tool-recorded-finished";
+            fs::create_directory(toolDone);
+            write(toolDone / "save1.txt", "imported, then played");
+            write(toolDone / kPending, "{\"backup\": null, \"outputs\": [\"save1.txt\"]}\n");
+            write(toolDone / kDone, content(toolDone / kPending));
+            check(resume(toolDone.u8string()).outcome == Resumed::Finished && !fs::exists(toolDone / kPending) &&
+                      !fs::exists(toolDone / kDone) && content(toolDone / "save1.txt") == "imported, then played",
+                  "The tool's import recorded finished not cleaned up at the next start");
             // a record's number JSON holds but an int64 doesn't (save2.txt's size 1e16, past 2^53): refused, not thrown -
             // the import's half in place told -, the marker kept as it is
             const fs::path huge = stopped("interrupted-huge-number");

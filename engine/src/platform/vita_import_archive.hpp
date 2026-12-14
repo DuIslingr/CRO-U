@@ -14,6 +14,7 @@ namespace vitaimport {
 std::vector<std::string> unpackSaves(const std::string &path, const std::string &to);
 // `source` (a path, or an Android content:// URI - read through SDL_IOFromFile) copied into a fresh
 // folder under `scratch` (the profile's folder), its saves unpacked there and prepared for `game`; the
-// folder removed however this ends.
+// folder removed however this ends. Under the profile's import lock (ImportLock), which also covers the sweep of
+// folders left by killed runs: another run's import or preparation under way there is an Error, not swept.
 Plan prepareArchive(const std::string &source, const std::string &scratch, const std::string &game);
 } // namespace vitaimport

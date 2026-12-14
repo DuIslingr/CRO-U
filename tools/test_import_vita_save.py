@@ -178,6 +178,37 @@ class ImportTests(unittest.TestCase):
                 vita.install({"save1.txt": "new"}, p)
             self.assertEqual((p / "save1.txt").read_text(), "new")
             self.assertIn("could not be removed", "".join(str(c) for c in err.write.call_args_list))
+            # (recorded finished - the marker's own bytes beside it -: the next import clears it and goes on)
+            self.assertEqual((p / vita.DONE).read_bytes(), (p / vita.PENDING).read_bytes())
+            vita.install({"save2.txt": "new2"}, p)
+            self.assertEqual((p / "save2.txt").read_text(), "new2")
+            self.assertFalse((p / vita.PENDING).exists())
+            self.assertFalse((p / vita.DONE).exists())
+
+    def test_finished_record_of_another_marker_is_not_taken(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / vita.PENDING).write_text("another import's")
+            (p / vita.DONE).write_text("an earlier import's")
+            with self.assertRaises(vita.InvalidSave):
+                vita.install({"save1.txt": "new"}, p)
+            self.assertEqual((p / vita.PENDING).read_text(), "another import's")
+            self.assertFalse((p / "save1.txt").exists())
+
+    def test_game_import_recorded_finished_is_cleared_with_its_stage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            (p / ".vita-import-123-0").mkdir()  # (the game's import's stage, kept with the marker it couldn't remove)
+            marker = json.dumps({"backup": None, "outputs": ["save1.txt"], "stage": ".vita-import-123-0",
+                                 "files": {"save1.txt": {"size": 3, "crc32": 1}}})
+            (p / vita.PENDING).write_text(marker)
+            (p / vita.DONE).write_text(marker)
+            (p / "save1.txt").write_text("played since")
+            vita.install({"save2.txt": "new2"}, p)
+            self.assertEqual((p / "save1.txt").read_text(), "played since")
+            self.assertEqual((p / "save2.txt").read_text(), "new2")
+            for gone in (vita.PENDING, vita.DONE, ".vita-import-123-0"):
+                self.assertFalse((p / gone).exists())
 
     def test_import_lock_held_by_another_stops_the_import(self):
         with tempfile.TemporaryDirectory() as folder:
