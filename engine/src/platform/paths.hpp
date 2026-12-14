@@ -59,6 +59,17 @@ struct UserDirChoice {
 };
 void setUserDirChoice(const UserDirChoice& choice);
 
+// Whether a folder of this name is a setup's leftover, never searched for a copy or a translation: a hidden one
+// (.cro.unpack/, an earlier build's or another port's .unpack/) or a staged or set-aside copy (<name>.part, <name>.old -
+// any port's, tagged or not: platform/setup.hpp)
+bool leftoverFolder(const std::string& name);
+
+// The fan translation in `roots` (each a folder, or a file itself - its sys.evt or cro.psarc): the shallowest sys.evt (a
+// folder of the files) or cro.psarc (a rePatch's, translation/ru/CRO/resources/ as the setup unpacks one) up to five
+// folders down - a folder of loose files before an archive at the same depth -, never in a leftover folder; the first
+// root's with one. `loose`: a sys.evt. "" none
+std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose);
+
 // RecompLauncher's data folder for this game (RECOMPLAUNCHER_DATA, set when the launcher starts it;
 // ends with a separator), "" when not started by it. Then everything the port writes goes there and
 // nowhere else: saveDir() is that folder (saves, settings.ini, the log), and the one game

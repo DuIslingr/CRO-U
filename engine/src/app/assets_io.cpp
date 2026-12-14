@@ -870,30 +870,9 @@ bool openFanTranslation(App& app, const std::string& path) {
         for (const std::string& g : cr::gameFolders()) roots.push_back(g + "translation");
         roots.push_back(cr::saveDir() + "translation");
     }
-    // the shallowest sys.evt (a folder of the files) or cro.psarc (a rePatch's, translation/ru/CRO/resources/
-    // as the setup unpacks one) up to five folders down; a folder of loose files before an archive at the same depth
-    std::string found;
+    // (cr::findFanTranslation: the shallowest sys.evt or cro.psarc, never in a setup's leftover folder)
     bool loose = false;
-    for (const std::string& root : roots) {
-        std::error_code ec;
-        const std::filesystem::path r = std::filesystem::u8path(root);
-        if (std::filesystem::is_regular_file(r, ec)) {
-            found = root, loose = r.filename() == "sys.evt";
-            break;
-        }
-        std::vector<std::tuple<int, int, std::string>> hits; // (depth, archive?, path)
-        std::filesystem::recursive_directory_iterator it(r, std::filesystem::directory_options::skip_permission_denied, ec), end;
-        for (; it != end && !ec; it.increment(ec)) {
-            if (it.depth() >= 5) it.disable_recursion_pending();
-            const std::string f = it->path().filename().u8string();
-            if ((f == "sys.evt" || f == "cro.psarc") && it->is_regular_file(ec)) hits.push_back({it.depth(), f == "cro.psarc", it->path().u8string()});
-        }
-        std::sort(hits.begin(), hits.end());
-        if (!hits.empty()) {
-            found = std::get<2>(hits.front()), loose = !std::get<1>(hits.front());
-            break;
-        }
-    }
+    const std::string found = cr::findFanTranslation(roots, loose);
     if (found.empty()) return false;
     App::FanSource& f = app.fan;
     std::error_code ec;
@@ -906,6 +885,7 @@ bool openFanTranslation(App& app, const std::string& path) {
         std::filesystem::recursive_directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end;
         for (; it != end && !ec; it.increment(ec)) {
             if (it.depth() >= 4) it.disable_recursion_pending();
+            if (it->is_directory(ec) && cr::leftoverFolder(it->path().filename().u8string())) it.disable_recursion_pending(); // (a setup's leftover)
             if (!it->is_regular_file(ec)) continue;
             std::string key = it->path().filename().u8string();
             for (char& c : key) c = char(std::tolower(static_cast<unsigned char>(c)));
