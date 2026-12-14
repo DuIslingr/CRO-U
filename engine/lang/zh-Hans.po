@@ -145,16 +145,16 @@ msgid "None"
 msgstr "无"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "游戏数据"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0}（下次启动）"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0}（未找到）"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "游戏数据"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -166,8 +166,13 @@ msgstr "仅使用Vita版运行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "确定：选择Vita版的PCSG00499文件夹（使用其纹理、语音、音乐和脚本）；左/右：无"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "确定：选择Vita版的PCSG00499文件夹（使用其纹理、语音、音乐和脚本）；左/右：开启或关闭"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "游戏文件夹vita/中的Vita版（使用其纹理、语音、音乐和脚本）；左/右：开启或关闭"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -179,8 +184,13 @@ msgstr "仅使用Android版运行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "确定：选择含Android版main.*.obb和APK的文件夹（使用其纹理和独有美术）；左/右：无"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "确定：选择含Android版main.*.obb和APK的文件夹（使用其纹理和独有美术）；左/右：开启或关闭"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "游戏文件夹android/中的Android版（使用其纹理和独有美术）；左/右：开启或关闭"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -551,6 +561,19 @@ msgstr "此GPU无法运行FSR 3.1"
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
 msgstr "MetalFX是Apple的技术，仅限macOS"
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr "Vita存档的导入被中断，只完成了一部分：部分存档已是导入的存档，其余仍是原有存档。游戏将在下次启动时尝试完成导入。"
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
+msgstr ""
+"导入前的存档位于：\n"
+"{0}"
 
 #: src/platform/setup.cpp
 msgid "Any file"

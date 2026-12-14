@@ -450,6 +450,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (const char* env = SDL_getenv("CR_VITA")) vitaArg = env, vitaGiven = true;
     if (!vitaGiven) vitaArg = storedVitaPath();
     app->vitaPath = vitaArg == "none" ? std::string() : vitaArg; // (kept for settings.ini even if it fails to open)
+    app->vitaNone = vitaArg == "none"; // (off as an add-on: the copy in vita/ is still the game when there's no other)
     std::string vitaBeside; // (found in vita/: used, not written to settings.ini)
     if (!vitaGiven && app->vitaPath.empty()) { // (a Vita dump copied into vita/ - a phone's way -, its files encrypted: decrypted into place first)
         bool quiet = false; // (a capture's, a test's: logged, no messages)
@@ -462,6 +463,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
+    app->vitaFound = vitaBeside;
     if (app->dataDir.empty()) {
         std::string dataArg;
         for (int i = 1; i + 1 < argc; ++i)
@@ -480,7 +482,8 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             for (int i = 1; i + 1 < argc; ++i)
                 if (SDL_strcmp(argv[i], "--android") == 0) tries.push_back(argv[i + 1]);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
-            tries.push_back(storedSetting("android="));
+            // (settings.ini's none turns Options' Android Assets off - the add-on -, not a copy that's the whole game)
+            if (std::string s = storedSetting("android="); s != "none") tries.push_back(s);
             tries.push_back(found("android", androidThere));
             for (const std::string& p : tries) {
                 if (p.empty()) continue;
@@ -497,7 +500,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     } else if (!app->vitaPath.empty())
         openVita(*app, app->vitaPath);
-    else if (!vitaBeside.empty()) {
+    else if (!vitaBeside.empty() && !app->vitaNone) {
         openVita(*app, vitaBeside);
         app->vitaPath.clear(); // (openVita takes it as the setting)
     }
@@ -512,10 +515,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given)
             if (const char* env = SDL_getenv("CR_ANDROID")) a = env, given = true;
         if (!given) a = storedSetting("android=");
-        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a;
+        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a, app->androidNone = a == "none";
         if (!app->androidPath.empty() && !app->vitaOnly && !app->androidOnly) openAndroid(*app, app->androidPath);
         else if (!given && a.empty() && !app->vitaOnly && !app->androidOnly) // (found in android/: used, not written to settings.ini)
-            if (const std::string f = found("android", androidThere); !f.empty() && openAndroid(*app, f)) app->androidPath.clear();
+            if (const std::string f = found("android", androidThere); !f.empty() && openAndroid(*app, f))
+                app->androidPath.clear(), app->androidFound = f;
     }
     if (const char* sd = SDL_getenv("CR_SAVE_DIR")) { // save.dat / resume.dat elsewhere (tests)
         app->saveDirOverride = sd;
@@ -534,7 +538,36 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     if (const char* hm = SDL_getenv("CR_HD_MODELS")) app->modelsDir = hm;
     else app->modelsDir = cr::modelsFolder("hd");
     if (!app->modelsDir.empty() && app->modelsDir.back() != '/') app->modelsDir += '/';
+    // an import of Vita saves the app was stopped in (Options' Import): finished from its stage before any save is read -
+    // or, if it can't be, left as it is (its backup holds the previous saves). One left half done - some of its saves in
+    // place, the others the previous ones - is told to the player too, once the text is in their language (below)
+    const vitaimport::Resumed resumed =
+        vitaimport::resume(app->saveDirOverride.empty() ? cr::saveDir() : app->saveDirOverride);
+    switch (resumed.outcome) {
+    case vitaimport::Resumed::Finished: SDL_Log("vita import: an interrupted import finished: %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::Partial:
+        SDL_Log("vita import: an interrupted import can't be finished now, %zu of its files in place; its marker, stage and backup "
+                "kept: %s", resumed.placed, resumed.detail.c_str());
+        break;
+    case vitaimport::Resumed::Failed:
+        SDL_Log("vita import: an interrupted import can't be finished now, none of its files in place; its marker, stage and "
+                "backup kept: %s", resumed.detail.c_str());
+        break;
+    case vitaimport::Resumed::MarkerLeft: SDL_Log("vita import: an interrupted import finished, but %s", resumed.detail.c_str()); break;
+    case vitaimport::Resumed::None: break;
+    }
     startUiText(*app); // (the setup's dialogs in the player's language)
+    if (resumed.outcome == vitaimport::Resumed::Partial) { // (before the title: its slots are a mix of the import's and the previous saves)
+        bool quiet = false; // (a capture's, a test's, a tool's run: logged above, no window)
+        for (int i = 1; i < argc; ++i)
+            for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
+                if (SDL_strcmp(argv[i], f) == 0) quiet = true;
+        const std::string told =
+            std::string(tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
+                           "ones, the others are still the ones from before. The game tries to finish it at the next start.")) +
+            (resumed.backup.empty() ? std::string() : "\n\n" + trf("The saves from before the import are in\n{0}", {resumed.backup}));
+        if (!quiet) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings Omega", told.c_str(), nullptr);
+    }
     if (app->dataDir.empty()) {
         const std::vector<std::string> g = cr::gameFolders();
         // The first start without a copy: where is it? (platform/setup.hpp - what's chosen copied into

@@ -144,15 +144,15 @@ msgid "None"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -165,7 +165,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -178,7 +183,12 @@ msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
 
 #: src/app/scene_fx.cpp
@@ -548,6 +558,17 @@ msgstr ""
 
 #: src/gfx/vk_device.cpp
 msgid "MetalFX is Apple's: macOS only"
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+msgstr ""
+
+#: src/main.cpp
+msgid ""
+"The saves from before the import are in\n"
+"{0}"
 msgstr ""
 
 #: src/platform/setup.cpp
