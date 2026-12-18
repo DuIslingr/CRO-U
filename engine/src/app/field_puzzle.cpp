@@ -1867,7 +1867,7 @@ float fieldDy(const App& app) { return app.renderer.phoneLayout() ? 32.0f - andr
 
 bool fieldMenuWanted(const App& app) { // the field, the player free to walk
     return app.mode == Mode::Maps && app.havePlayer && !app.titleOpen && !app.booting && !app.battle.active && !app.campOpen &&
-           !app.shop.open && !app.saveScreen.open && !app.optionsOpen && !app.resumePrompt && !app.mapScreen.open;
+           !app.shop.open && !app.saveScreen.open && !app.optionsOpen && !app.resumePrompt && !app.mapScreen.open && !app.quitAsk;
 }
 
 bool fieldSceneRunning(const App& app) { // G+0x2c0 bits 0 / 3: a script or a message holds the field
@@ -4020,7 +4020,7 @@ void updatePlayer(App& app, float dt, float camYaw) {
     const bool* keys = SDL_GetKeyboardState(nullptr);
     // A running script, its dialogue box or item window hold the player in place
     // (Android: FieldScene::onUpdate does nothing while isAchievementDraw - the banner holds the field)
-    const bool talking = fieldSceneRunning(app) || app.optionsOpen || app.campOpen || app.saveScreen.open ||
+    const bool talking = fieldSceneRunning(app) || app.optionsOpen || app.quitAsk || app.campOpen || app.saveScreen.open ||
                          app.shop.open || app.mapScreen.open || app.puzzle.tpState != 0 || app.puzzle.pkState != 0 ||
                          (app.puzzle.stage >= 0 && app.puzzle.scene != 4) || achievementBannerUp(app);
     // EvtStart: an event stands the player (mdl_set_act_motion(leader, 0, 2)) unless its record's

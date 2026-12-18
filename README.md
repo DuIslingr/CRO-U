@@ -174,7 +174,7 @@ A controller plays as the Vita does. The face buttons go by position, so on an X
 |---|---|
 | W A S D (Shift runs) | walk; in menus, the cursor, as the arrow keys |
 | E / Enter / Space | examine, confirm, turn the page |
-| Esc / Backspace | cancel, back, answer No (on the field itself Esc quits) |
+| Esc / Backspace | cancel, back, answer No (on the field itself and the title, Esc and Android's Back ask "Quit the game?" first) |
 | K / R | the Camp / the corner bar |
 | X | skip a scene's text (hold) |
 | V | Options |

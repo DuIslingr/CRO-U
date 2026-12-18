@@ -2154,7 +2154,7 @@ int inputCancelSelfTest(App& app) {
             auto key = [&](SDL_Keycode k, bool down, bool repeat) {
                 e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
                 e.key.key = k, e.key.down = down, e.key.repeat = repeat;
-                SDL_AppEvent(&app, &e);
+                return SDL_AppEvent(&app, &e);
             };
             key(SDLK_X, true, false);
             const bool heldBefore = app.skipScene;
@@ -2177,7 +2177,50 @@ int inputCancelSelfTest(App& app) {
             std::printf("options over a held skip: held %s, Options %s, let go %s, repeat ignored %s, talk kept %s\n",
                         heldBefore ? "yes" : "NO", opened ? "yes" : "NO", droppedOnOpen ? "yes" : "NO",
                         keptDropped ? "yes" : "NO", still ? "yes" : "NO");
-            app.optionsOpen = false;
+            app.optionsOpen = app.manualOpen = false; // (Options' first opening brings "About Option" up too)
+            // Esc / Android's Back on the field (a talk up) ask before the game closes - they closed it at once (CR1-U #17's
+            // bug): No under the cursor; Esc again, Enter on No answer No; the pad's × never asks; a touch off the plates
+            // reaches nothing behind; Yes closes the game (SDL_EVENT_QUIT)
+            SDL_FlushEvent(SDL_EVENT_QUIT);
+            const int talk = app.dialogueSerial;
+            const bool escAsks = key(SDLK_ESCAPE, true, false) == SDL_APP_CONTINUE && app.quitAsk == 1 && app.quitConfirm == 1;
+            key(SDLK_ESCAPE, false, false);
+            const bool escNo = key(SDLK_ESCAPE, true, false) == SDL_APP_CONTINUE && app.quitAsk == 0;
+            key(SDLK_ESCAPE, false, false);
+            const bool backAsks = key(SDLK_AC_BACK, true, false) == SDL_APP_CONTINUE && app.quitAsk == 1;
+            key(SDLK_RETURN, true, false), key(SDLK_RETURN, false, false);
+            const bool enterNo = app.quitAsk == 0 && !SDL_HasEvent(SDL_EVENT_QUIT);
+            app.padKeyNow = true;
+            const bool padNever = key(SDLK_ESCAPE, true, false) == SDL_APP_CONTINUE && app.quitAsk == 0;
+            app.padKeyNow = false;
+            key(SDLK_ESCAPE, false, false);
+            key(SDLK_ESCAPE, true, false), key(SDLK_ESCAPE, false, false);
+            SDL_Event t{};
+            t.type = SDL_EVENT_MOUSE_BUTTON_DOWN, t.button.windowID = e.key.windowID, t.button.button = SDL_BUTTON_LEFT;
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            t.button.x = float(ww) * 0.2f, t.button.y = float(wh) * 0.5f; // (left of the plates: the talk's window behind)
+            const size_t talkPage = app.dialoguePage, talkPages = app.dialogue.size();
+            SDL_AppEvent(&app, &t);
+            t.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            SDL_AppEvent(&app, &t);
+            for (int f = 0; f < 30; ++f) {
+                app.lastTicks = app.clock.ticksNS() - 33'333'333;
+                drawFrame(app, false);
+            }
+            const bool touchHeld = app.quitAsk == 1 && app.dialogueSerial == talk && app.dialoguePage == talkPage &&
+                                   app.dialogue.size() == talkPages && !app.tapPending;
+            key(SDLK_UP, true, false), key(SDLK_UP, false, false);
+            key(SDLK_RETURN, true, false), key(SDLK_RETURN, false, false);
+            const bool yesQuits = app.quitAsk == 0 && SDL_HasEvent(SDL_EVENT_QUIT);
+            SDL_FlushEvent(SDL_EVENT_QUIT);
+            const bool askOk = escAsks && escNo && backAsks && enterNo && padNever && touchHeld && yesQuits;
+            problems += !askOk;
+            std::printf("quit asked on the field: Esc %s, Esc again No %s, Back %s, Enter No %s, pad's x never %s, "
+                        "touch kept %s, Yes quits %s\n", escAsks ? "yes" : "NO", escNo ? "yes" : "NO",
+                        backAsks ? "yes" : "NO", enterNo ? "yes" : "NO", padNever ? "yes" : "NO",
+                        touchHeld ? "yes" : "NO", yesQuits ? "yes" : "NO");
+            app.quitAsk = 0;
             app.runner.stop();
             app.dialogue.clear();
         }
@@ -4100,6 +4143,14 @@ int runSelfTest(App& app) {
         for (; bootFrames < 1000 && !app.titleOpen; ++bootFrames) stepEvents(app);
         problems += !app.titleOpen;
         app.game.setFlag(0x43, true); // ("About Option" read)
+        { // Esc / Back on the title ask too (they quit at once); Esc again answers No, and the title stays
+            app.padKeyNow = false;
+            titleKey(app, SDLK_ESCAPE);
+            const bool asked = app.quitAsk == 1 && app.quitConfirm == 1;
+            titleKey(app, SDLK_ESCAPE);
+            problems += !asked || app.quitAsk != 0 || !app.titleOpen;
+            std::printf("quit asked on the title: %s\n", asked && !app.quitAsk && app.titleOpen ? "yes" : "NO");
+        }
 #if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)
         { // the title's Quit asks first (No under the cursor); Esc answers No, and the title stays (#16)
             titleChoose(app, 3);
@@ -9117,6 +9168,7 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
             if (app.itemWindowOpen) app.game.setFlag(0, true);
         }
     }
+    if (SDL_getenv("CR_CAPTURE_FIELD_QUIT")) openQuitAsk(app, false); // (Esc / Back's question over the field)
     if (SDL_getenv("CR_CAPTURE_OZ")) // (what a script's purchase left: Ohm's milk - the purse, var 40, var 41, flag 1644)
         std::printf("after the run: %d oz, var 40 = %d, var 41 = %d, flag 1644 %s\n", app.game.oz, app.game.vars[40], app.game.vars[41],
                     app.game.flag(1644) ? "set" : "clear");

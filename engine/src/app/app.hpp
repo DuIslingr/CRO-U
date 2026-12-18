@@ -262,7 +262,7 @@ struct App {
     } titleBoard;
     bool verUpShown = false;
     bool optionsFromTitle = false;         // ModeOptionMenu(1): Reset Data instead of Return to Title
-    int quitAsk = 0, quitConfirm = 1;      // the title's Quit question (ours, the desktop's: #16), No under the cursor
+    int quitAsk = 0, quitConfirm = 1;      // Quit's question (ours: the title's Quit, #16; Esc / Back), No under the cursor
     int resetAsk = 0, resetConfirm = 1;    // Reset Data's two questions (OptionPrc 9 / 10: 1, 2), No under the cursor
     bool captureTitle = false;             // --capture ... --title
     // Video. The defaults are the original presentation: a 1024x768 window, 4:3, the paintings at
@@ -2296,7 +2296,14 @@ float titlePlateY(int i);
 // A menu sheet's pictures in its units: twice them on a _hd / _ipad file's (_tex2d_add, chk_hd_name's flags - by the
 // name, not the size: the Status page's 512 j039_L01_hd whole, #14), and on any sheet 1024 wide or more
 inline float sheetScale(const cr::Texture& t) { return t.hdSheet || t.width >= 1024 ? 2.0f : 1.0f; } // (the title's plate i: Start, Scenarios, Options, and the desktop's Quit)
-bool titleKey(App& app, SDL_Keycode key);
+void titleKey(App& app, SDL_Keycode key);
+// Quit's question (Esc / Back, the desktop title's Quit: #16) - the title's, or over the field
+void openQuitAsk(App& app, bool sound = true);
+bool quitAskOver(const App& app);
+void quitAskKey(App& app, SDL_Keycode key);
+void quitAskClick(App& app, float px, float py);
+void quitAnswer(App& app, bool yes, bool cancelled = false);
+void drawQuitAsk(App& app);
 void titleClick(App& app, float px, float py);
 std::string achievementName(const App& app, int n);
 void drawAchievementBanner(App& app);
@@ -2442,7 +2449,7 @@ bool titleTapFront(const App& app);
 // A menu's held touch (App::press): its screen, and whether it is now inside a control's box - in
 // menu units of the group drawn from `origin` (uiX, wideLeft, wideRight)
 enum PressScreen { kPressNone = 0, kPressSave, kPressCharSelect, kPressCamp, kPressLastBattle, kPressWorld, kPressShop,
-                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios };
+                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios, kPressQuit };
 int pressScreen(const App& app);
 bool pressIn(const App& app, int screen, float origin, float x, float y, float w, float h);
 void pressCountStep(App& app, float dt);
