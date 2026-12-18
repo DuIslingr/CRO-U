@@ -78,6 +78,8 @@ ones you're most likely to notice.
   names its own temporary and backup files, and cleans up only its own. Before, one port's setup could
   delete or restore another's install in progress. The shared Vita trilogy folder is locked while a port
   sets it up.
+- **A decrypted Prequel Trilogy dump dropped into `vita/` as it comes** (`app/` and `addcont/`) is found
+  and set up; it wasn't, because Omega's data is in the add-on.
 - A rejected `.ipa` keeps the working copy; a `.zip` holding the OBB is accepted; a failed Vita install is
   tried again on the next start; a half-finished import is never taken for game data.
 - An `.apks` / `.xapk`'s APKs are named after the package, so another port's `base.apk` can't replace

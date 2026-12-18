@@ -169,6 +169,7 @@ Fixes without a link came with the review ([#22](https://github.com/DuIslingr/CR
 
 Fixes without a link came with the review ([#22](https://github.com/DuIslingr/CRO-U/pull/22)).
 
+- A decrypted Prequel Trilogy dump copied into `vita/` as it comes (its `app/` and `addcont/` folders) was never found, because Omega's data is in the add-on, where no start looked. It is now copied into `vita/PCSG00457/` ([#35](https://github.com/DuIslingr/CRO-U/pull/35)).
 - The four Chaos Rings ports can share one game folder. Setting up CRO-U's Vita copy deleted the other ports' copies in the shared `vita/PCSG00457/`. They are now kept, and put back if the setup fails.
 - A setup cut short could put a part-copied Vita game in place. The setup now writes down what it moves, `PCSG00457.carried`, and a recovery puts back only that; a list left by an earlier run is cleared, and a recovery by any port puts back every game's moved copy.
 - A `PCSG00457.carried` list that existed but couldn't be read counted as empty, so recovery dropped the other ports' copies with it. The list and the copies are now kept, and the next setup stops before them. ([#23](https://github.com/DuIslingr/CRO-U/pull/23))
