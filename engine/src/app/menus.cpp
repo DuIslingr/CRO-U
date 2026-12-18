@@ -3841,7 +3841,9 @@ void trackerSceneEnd(App& app) {
 // message board up from +160 at y 220 with 57092 / 57093 (window 7, ComUty_MsgBoardDraw). An answer
 // (SE 0x93 either way) sends the four windows back out (0x1c); Yes then stops the music and fades
 // to black over 10 frames before the load (0x1d / 0x1e, SaveData_Load_set); No waits 4 and Start
-// goes on (TitleClr: Load_SaveData, flag 0 clear). The resume point is used up either way.
+// goes on (TitleClr: Load_SaveData, flag 0 clear). No leaves the resume point where it is: the original
+// removes cont.dat only in _SaveData_Save and Options' Reset Data (_removeContData's two callers), and its
+// _isContData flag, set by the launch's ContData_Load, stays on, so the next Start offers it again.
 void openResumePrompt(App& app) { // TitlePrc 0x1a
     app.resumePrompt = 1;
     app.resumeCursor = 0;
@@ -3886,10 +3888,9 @@ void answerResume(App& app, bool yes, bool cancelled) {
     if (app.resumePrompt != 1) return;
     app.resumePrompt = 2; // 0x1c: the windows go
     app.resumeYes = yes;
-    // used up either way, as the original's - No's at once, Yes's as it is taken up (stepResume): the
-    // original removed it here, so a game closed in the fade or a load that failed lost the point
-    if (!yes && !SDL_RemovePath(savePath(app, "resume.dat").c_str()) && SDL_GetPathInfo(savePath(app, "resume.dat").c_str(), nullptr))
-        SDL_Log("resume.dat: not removed (%s)", SDL_GetError());
+    // No keeps the point, as the original does (see above): the next Start offers it again, and a save
+    // or Reset Data ends it. Yes's is taken up as it loads (stepResume), so a game closed in the fade or
+    // a load that failed keeps it too.
     menuSound(app, cancelled ? se::kBack : se::kChoose); // Yes and No alike (ComUty_YesNoChoicePosProc's SE 0x93; the Vita's × 0x94)
     if (!yes) { app.resumeIn = 7; return; } // 0x1d: 4, counted below zero in 0x1e, then TitleClr
     // Yes (0x1d): the music off, black over 10 frames, ten counted below zero, then the load (stepResume)

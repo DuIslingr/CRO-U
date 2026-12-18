@@ -677,6 +677,18 @@ int battleSelfTest(App& app, int& frames, int& glErrors) {
                     cr::BattleTurn tt;
                     while (rr.nextTurn(app.battleActions, tt)) {}
                     cbad += rr.f[1].hp != 500;
+                    // 0424 skips dmg_hp, so group 658's no-heal rule doesn't hold a revive back while the
+                    // enemies hold the Break (half the HP: the Break isn't the party's)
+                    cr::BattleRules rb = rr;
+                    rb.f[1].hp = 0;
+                    rb.scenario = 0, rb.group = 658;
+                    rb.breakGauge = -2;
+                    rb.beginRound(cc, app.battleActions);
+                    bool rose = false;
+                    while (rb.nextTurn(app.battleActions, tt))
+                        for (const cr::BattleHit& x : tt.hits) rose |= x.target == 1 && x.revived;
+                    if (rb.f[1].hp != 500 || !rose)
+                        std::printf("  revive under 658's Break: HP %d, risen %s\n", rb.f[1].hp, rose ? "yes" : "no"), ++cbad;
                 }
                 { // poison: 10% a round; invincible: no damage
                     cr::BattleRules rr;
@@ -4372,7 +4384,7 @@ int runSelfTest(App& app) {
         // ... offered at the title (TitlePrc 0x16..0x1f): the first time a launch while flag 0x44 is
         // clear, "About Progress Tracker" (56041) read through first in the message window (style 8,
         // one line), flags 0x44 and 3 set while it is up; then windows 4..7 come in over the title's
-        // strip, the answer sends them back out before the load, and the resume point is used up
+        // strip, the answer sends them back out before the load; Yes takes the point up as it loads, No keeps it
         int rbad = 0;
         rbad += pictAnimFrame(1, 1, 4) != 1 || pictAnimFrame(4, 1, 4) != 4 || pictAnimFrame(7, 1, 4) != 1 ||
                 pictAnimFrame(8, 1, 4) != 0 || pictAnimFrame(17, 4, 4) != 3;
@@ -4424,7 +4436,8 @@ int runSelfTest(App& app) {
         const bool asYouGo = armedOnly && cr::readSave(savePath(app, "resume.dat"), resume) && resume.map == before.map;
         problems += !asYouGo;
         // ... a second offer this launch: no message (_gbTutoFlg), the question at once; No sends the
-        // windows out and Start goes on (TitleClr: the boot script on to Character Select)
+        // windows out and Start goes on (TitleClr: the boot script on to Character Select), the point
+        // kept for the next Start (the original removes it only in a save or Reset Data)
         bootTitle(app);
         for (int f = 0; f < 1000 && !app.titleOpen; ++f) stepEvents(app);
         app.titleStage = 1;
@@ -4435,7 +4448,7 @@ int runSelfTest(App& app) {
         rbad += app.resumePrompt != 2 || app.resumeYes;
         for (int f = 0; f < 20 && app.resumeIn > 0; ++f) stepEvents(app);
         rbad += app.titleOpen || !app.booting || app.resumePrompt || app.game.flag(0) ||
-                SDL_GetPathInfo(savePath(app, "resume.dat").c_str(), nullptr);
+                !SDL_GetPathInfo(savePath(app, "resume.dat").c_str(), nullptr);
         // ... and none while the save holds flag 0x44, a new launch or not
         {
             cr::SaveData d;

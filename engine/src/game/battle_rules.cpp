@@ -1183,8 +1183,9 @@ bool BattleRules::nextTurn(const BattleActionTable& actions, BattleTurn& out) {
             if (h.type == kHitKill) h.amount = tf.hp;
             if (cheatOneHit && t >= 2 && h.amount > 0 && e.actors[0] >= 0 && e.actors[0] < 2) h.amount = tf.hp; // (Cheats: One-Hit Kills)
             // _btlcalc_dmg_hp's story rules (scenario 0): group 0x290 (656) - no healing Olgar (kind 9);
-            // group 0x292 (658) - no healing the party while the enemies hold the Break ("No effect")
-            if (!direct && storyNoHeal(t, h.amount)) h.amount = 0, note_ = 57047;
+            // group 0x292 (658) - no healing the party while the enemies hold the Break ("No effect").
+            // A revive (0424) heals without dmg_hp, so neither rule holds it back
+            if (!direct && calc != 19 && storyNoHeal(t, h.amount)) h.amount = 0, note_ = 57047;
             if (h.amount > 0 && invincible(t) && !direct) { // Is_invincible (a pair's either member): the damage 0, the label as it was ("0")
                 h.amount = 0;
                 if (h.type == kHitKill) h.type = kHitNormal;
