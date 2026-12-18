@@ -1051,7 +1051,7 @@ namespace crapp {
 // A screen that takes the cursor keys (else, on the field, the stick walks and the arrows would be
 // the viewer's own keys)
 bool padMenus(const App& app) {
-    return app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
+    return app.quitAsk || app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
            app.lastBattle.open || (app.shop.open && app.shop.phase != App::Shop::Talk) || app.resumePrompt ||
            (app.mode == Mode::Maps && (app.titleOpen || app.battle.active || app.worldChoiceOpen || app.choiceFlag >= 0)) ||
            app.puzzle.pkState == 1;
@@ -1062,6 +1062,7 @@ bool padField(const App& app) { // the field itself, nothing over it
 }
 // The menu a touch goes down on (the mouse-down's order)
 int pressScreen(const App& app) {
+    if (quitAskOver(app)) return kPressQuit; // (over everything: Esc / Back's question)
     if (app.collection.open) return kPressCollection; // (over the Camp)
     if (app.scc.open) return kPressScenarios;
     if (app.saveScreen.open) return kPressSave;
@@ -1101,6 +1102,7 @@ void pressRelease(App& app, int screen, float px, float py) {
     case kPressBattle: battleClick(app, px, py); break;
     case kPressResume: resumeClick(app, px, py); break;
     case kPressTitle: titleClick(app, px, py); break;
+    case kPressQuit: quitAskClick(app, px, py); break; // Quit's question: Yes / No
     case kPressScenarios: { // the scenarios' pictures, a card's cells and arrows, Back - lifted on
         float lx, ly, mx, my;
         app.renderer.toLogical(px, py, lx, ly);
@@ -1220,7 +1222,7 @@ void padButton(App& app, int b) {
     default: break;
     }
     if (confirm) padKey(app, SDLK_RETURN);
-    else if (cancel && (padMenus(app) || app.mapScreen.open || app.staffRoll.open)) padKey(app, SDLK_ESCAPE); // (not on the field: Esc quits)
+    else if (cancel && (padMenus(app) || app.mapScreen.open || app.staffRoll.open)) padKey(app, SDLK_ESCAPE); // (not on the field: Esc asks to quit)
 }
 bool padLive(App& app) {
     if (!app.pad) return false;
@@ -1614,6 +1616,10 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             else openOptions(app, 0);
             break;
         }
+        if (quitAskOver(app)) { // Quit's question over the field: its keys alone
+            quitAskKey(app, event->key.key);
+            break;
+        }
         if (app.manualOpen) {
             manualKey(app, event->key.key);
             break;
@@ -1721,7 +1727,7 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             break;
         }
         if (app.mode == Mode::Maps && app.titleOpen) {
-            if (!titleKey(app, event->key.key) && !app.padKeyNow) return SDL_APP_SUCCESS; // (Esc quits - the keyboard's, not the pad's ×)
+            titleKey(app, event->key.key); // (Esc / Back ask first - the keyboard's and Android's, not the pad's ×)
             break;
         }
         if (app.mode == Mode::Maps && app.battle.active) {
@@ -1743,7 +1749,11 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             }
         }
         switch (event->key.key) {
-        case SDLK_ESCAPE: case SDLK_AC_BACK: if (app.padKeyNow) break; return SDL_APP_SUCCESS; // (the pad's × never quits)
+        case SDLK_ESCAPE: case SDLK_AC_BACK: // Quit's question (they quit at once: CR1-U #17's bug); the viewer's quits
+            if (app.padKeyNow) break;           // (the pad's × never quits)
+            if (app.viewer || !app.windowTex.id) return SDL_APP_SUCCESS;
+            openQuitAsk(app);
+            break;
         // (the viewer's stepping: a game's field leaves them alone - the pad's L / R send PgUp / PgDn,
         // and the arrow keys or L / R on the field changed the map, ten at a time)
         case SDLK_RIGHT: if (app.viewer) step(app, 1); break;
@@ -1828,6 +1838,13 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (app.vitaLogo.phase) { // (a tap: the same)
             if (app.vitaLogo.phase == 2) app.vitaLogo.skip = true;
+            break;
+        }
+        if (quitAskOver(app)) { // Quit's question over the field: its plates, answered as the touch lifts (pressRelease)
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            app.press = App::Press{true, kPressQuit, event->button.x * (ww > 0 ? float(app.renderer.frameWidth()) / ww : 1.0f),
+                                   event->button.y * (wh > 0 ? float(app.renderer.frameHeight()) / wh : 1.0f)};
             break;
         }
         if (app.manualOpen || app.scc.open || app.collection.open || app.ach.listOpen) {

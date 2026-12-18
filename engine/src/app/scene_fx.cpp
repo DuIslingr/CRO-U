@@ -3,8 +3,9 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
-    if (held && (app.optionsOpen || app.manualOpen)) return; // (no skip taken up under Options or the manual - a key's repeat
-                                                              //  included: the scene behind them is not to be turned)
+    // (no skip taken up under Options, the manual or Quit's question - a key's repeat included: the scene behind them is
+    // not to be turned)
+    if (held && (app.optionsOpen || app.manualOpen || app.quitAsk)) return;
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
@@ -1686,8 +1687,13 @@ void drawOptions(App& app, float, float) {
 void drawYesNoBoard(App& app, const std::vector<std::string>& lines, int cursor) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
+    // (the whole frame darkened, its corners in the 2D quads' units: the logical screen - 4:3 with widescreen off, the
+    // iPhone layout's units scaled - fell short of the window's sides, and over the field, whose picture fills the
+    // window, a bright band was left each side)
+    float L = 0, T = 0, R = 0, B = 0;
+    r.toLogical(0, 0, L, T), r.toLogical(float(r.frameWidth()), float(r.frameHeight()), R, B);
     r.setOrigin(0);
-    r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
+    r.fillRect(L, T, R - L, B - T, 0, 0, 0, 0.75f);
     r.setOrigin(r.uiX());
     m.picture(12, 0, 220, 1);
     for (size_t l = 0; l < lines.size(); ++l) m.text(lines[l], 24, 234 + 16.0f * float(l), false, 1, 14);
@@ -3513,6 +3519,7 @@ void drawFrame(App& app, bool present) {
         ++app.manualAnim;
         if (app.manualOpen) drawManual(app);
     }
+    drawQuitAsk(app); // (Esc / Back's question over the field and its screens: the title draws its own)
     stepAchievements(app, realDt); // achievement_prc: last in gameapp_prc, over everything
     drawAchievementBanner(app);
     drawStickPointer(app); // (the port's: a controller's touch in a puzzle room)
