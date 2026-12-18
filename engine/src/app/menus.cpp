@@ -4928,6 +4928,7 @@ void manualTap(App& app) {
 }
 
 void openManual(App& app, int intro) { // intro: a page shown before any topic (OptionSet's 56040), 0 none
+    if (!app.manualOpen) dropHeldInput(app);
     app.manualOpen = true;
     app.manualIntro = intro;
     app.manualCursor = 0;

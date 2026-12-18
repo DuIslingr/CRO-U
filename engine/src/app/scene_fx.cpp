@@ -3,12 +3,23 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
+    if (held && (app.optionsOpen || app.manualOpen)) return; // (no skip taken up under Options or the manual - a key's repeat
+                                                              //  included: the scene behind them is not to be turned)
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
 void clearSkip(App& app) {
     app.skipHeld = 0;
     app.skipScene = false;
+}
+// A screen opened over the game (Options, the manual): what is held when it opens let go - the skip, a pad
+// direction, the touch pad, a drag, a tap waiting - so none of it acts behind it (CR1-U's dropHeldInput)
+void dropHeldInput(App& app) {
+    clearSkip(app);
+    app.padHeld = -1, app.padHeldFor = 0;
+    app.padHeldOver.cancel();
+    app.touchPad = App::TouchPad();
+    app.dragging = app.tapPending = false;
 }
 // The skip button's corner, top right, in logical units
 bool skipCorner(const App& app, float lx, float ly) {
@@ -1456,7 +1467,7 @@ std::vector<std::string> wrapText(cr::MenuPainter& m, const std::string& s, floa
 
 void openOptions(App& app, int page) {
     const bool first = !app.optionsOpen;
-    if (first) app.optionsFromTitle = app.titleOpen, app.resetAsk = 0;
+    if (first) app.optionsFromTitle = app.titleOpen, app.resetAsk = 0, dropHeldInput(app);
     app.optionsOpen = true;
     app.optionsPage = (page + kOptionPages) % kOptionPages;
     app.optionsRow = 0;

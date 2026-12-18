@@ -1943,6 +1943,7 @@ struct ViewerHost : cr::EventHost {
 
 void holdSkip(App& app, unsigned source, bool held);
 void clearSkip(App& app);
+void dropHeldInput(App& app);
 bool skipCorner(const App& app, float lx, float ly);
 bool spinsTexture(const cr::Model& m, size_t mesh);
 void spinUvs(std::vector<float>& uv, float turns);
