@@ -118,6 +118,15 @@ template <class F> void refuses(F f, const std::string &why) {
     }
     check(false, ("Archive accepted: " + why).c_str());
 }
+// an import's entries left in a profile (stages, markers, a marker's second name, kDone) - the lock aside
+int importLeft(const fs::path &d) {
+    int n = 0;
+    for (const auto &f : fs::directory_iterator(d)) {
+        const std::string name = f.path().filename().u8string();
+        n += name.rfind(".vita-import", 0) == 0 && name != kLock;
+    }
+    return n;
+}
 // an archive import's folders left under the profile's
 int leftovers(const fs::path &d) {
     int n = 0;
@@ -521,6 +530,29 @@ int main(int argc, char **argv) {
             check(content(overFailed / "save1.txt") == "old" && !fs::exists(overFailed / "save2.txt") &&
                       content(overFailed / kPending) == tools && leftAside == 0 && leftStage == 0,
                   "A failed import over an earlier marker didn't put that marker back");
+            // one stopped just before its own marker is in place, over an earlier import its start couldn't finish: the
+            // earlier marker is still the profile's - the next start finishes that import - and kept beside it too
+            const fs::path gap = stopped("interrupted-before-marker");
+            const std::string earlierGap = content(gap / kPending);
+            check(installStopped(argv[0], gap, 0) == 7, "The interrupted import didn't stop where it was asked to");
+            check(fs::exists(gap / kPending) && content(gap / kPending) == earlierGap,
+                  "An import stopped before its marker was in place left the profile with no marker");
+            check(resume(gap.u8string()).outcome == Resumed::Finished && content(gap / "save2.txt") == "new 2",
+                  "The earlier import not finished after a later one stopped before its marker");
+            // one over an earlier import recorded finished (its marker and kDone alike), a slot saved since, taken back whole:
+            // the earlier one cleared, not put back without its record - the next start has nothing to do
+            const fs::path doneOver = root / "recorded-finished-then-failed";
+            fs::create_directory(doneOver);
+            for (const char *n : {"save1.txt", "save2.txt", "save3.txt"})
+                write(doneOver / n, std::string("old ") + n);
+            check(installStopped(argv[0], doneOver, 4) == 7, "The interrupted import didn't stop where it was asked to");
+            write(doneOver / kDone, content(doneOver / kPending));
+            write(doneOver / "save2.txt", "played since");
+            rejects([&] { install(interruptedPlan(), doneOver.u8string(), [](size_t n) { if (n == 2) throw std::runtime_error("stop"); }); });
+            check(content(doneOver / "save2.txt") == "played since" && !fs::exists(doneOver / kPending) &&
+                      !fs::exists(doneOver / kDone) && importLeft(doneOver) == 0,
+                  "A finished import's marker not cleared by a later import taken back");
+            check(resume(doneOver.u8string()).outcome == Resumed::None, "A finished import taken for one cut short");
 #ifndef _WIN32
             // a stage whose files can't be moved out (its folder read-only): the slot keeps the previous save - it's
             // replaced in one step, never removed first
