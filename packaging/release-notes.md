@@ -6,6 +6,10 @@ original game has too. It also brings the Android launcher icon, a safer Vita sa
 that can now share one game folder without touching each other's files. Everything in the v0.7.x notes
 still applies.
 
+**The full list of fixes**, in plain language and grouped by area, is in
+[docs/FIXES_0.8.0.md](https://github.com/DuIslingr/CRO-U/blob/v0.8.0/docs/FIXES_0.8.0.md). Below are the
+ones you're most likely to notice.
+
 ## New
 
 - **Android has its own launcher icon** ([#27](https://github.com/DuIslingr/CRO-U/issues/27)) instead of
@@ -18,11 +22,24 @@ still applies.
 
 ## Fixed
 
+**Bugs the original game has too** (checked against the original's code; fixed anyway)
+- **Oz an enemy stole came back doubled** when you defeated the thief with an Oz-doubling effect on, so a
+  theft could turn a profit. Now only what the battle earned is doubled.
+- **A save the device couldn't write went unnoticed**, so "Save and Return to Title" could lose the game
+  in play. The game now says so and asks "Save data?" again.
+- **After a save whose Progress Tracker point couldn't be removed**, the next start offered that older
+  point over the newer save. It no longer does.
+- **Reset Data reported success when files couldn't be deleted.** It now names them.
+- Two more are in the original's code but don't show in play (a floor height after a wall push, and one
+  exact point beside a slanted wall); the full list has them.
+
 **Saves**
 - **The Vita save import can't leave a mix of old and imported saves.** It records what it is doing before
   it changes anything; if the game is closed partway, the next start finishes it before any save is read,
   and never puts a save back over a slot saved or deleted since. An import that can only partly be
   finished is shown before the title.
+- **Answering No to the Progress Tracker keeps the resume point**, as in the original: the next Start
+  offers it again. It used to be deleted.
 - A failed save during "Save and Return to Title" goes back to "Save data?" instead of dropping to the
   title. Reset Data and the Vita import say which files couldn't be deleted or replaced.
 - The title shows the play time of the current save. A damaged party record makes a save "incomplete"
@@ -32,6 +49,8 @@ still applies.
 **Play**
 - Opening Options or the manual lets go of whatever was held: a held skip no longer keeps turning the
   scene behind them.
+- **A revive works in the story battle where the enemies hold the Break**, as in the original; it did
+  nothing there.
 - Hiding the leader no longer freezes the field, and a warp shows him where he lands at once.
 - Holding T in a puzzle room uses one ESP per action instead of repeating Toughness.
 - Field Speed no longer speeds up the map screen.
