@@ -2123,6 +2123,65 @@ int inputCancelSelfTest(App& app) {
         std::printf("puzzle input cancel: block held %s, fresh release drops in place without ESP %s\n",
                     held ? "yes" : "NO", dropped ? "yes" : "NO");
     }
+    { // Options (V) opened over a scene with the skip (X) held: the skip let go - a key repeat under Options takes it
+      // up no more -, and the scene's talk not turned behind the screen (CR1-U PR #20's review: a held input firing
+      // behind a question)
+        const auto at = std::find(app.maps.begin(), app.maps.end(), "d0101_10.cmp");
+        bool talking = false;
+        if (at != app.maps.end()) {
+            app.mode = Mode::Maps;
+            app.game = cr::GameState();
+            showMap(app, int(at - app.maps.begin()), 0, 2);
+            app.pendingEntry = App::Entry::None;
+            app.optionsOpen = app.manualOpen = false;
+            for (int event = 0; event < 400 && !talking; ++event) { // (the first of the map's scripts that talks)
+                app.runner.stop();
+                app.dialogue.clear();
+                if (!app.runner.start(app.events, event, app.game, app.area, app.mapNumber)) continue;
+                for (int f = 0; f < 240 && app.runner.running() && app.dialogue.empty(); ++f) {
+                    stepEvents(app);
+                    if (app.choiceFlag >= 0) break;
+                }
+                talking = app.runner.running() && !app.dialogue.empty() && app.choiceFlag < 0;
+            }
+        }
+        if (!talking) {
+            ++problems;
+            std::printf("options over a held skip: no talking scene found\n");
+        } else {
+            SDL_Event e{};
+            e.key.windowID = SDL_GetWindowID(app.window);
+            auto key = [&](SDL_Keycode k, bool down, bool repeat) {
+                e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                e.key.key = k, e.key.down = down, e.key.repeat = repeat;
+                SDL_AppEvent(&app, &e);
+            };
+            key(SDLK_X, true, false);
+            const bool heldBefore = app.skipScene;
+            key(SDLK_V, true, false);
+            key(SDLK_V, false, false);
+            const bool opened = app.optionsOpen, droppedOnOpen = !app.skipScene;
+            key(SDLK_X, true, true); // (the held key's repeat, Options up)
+            const bool keptDropped = !app.skipScene;
+            const int serial = app.dialogueSerial;
+            const size_t page = app.dialoguePage, pages = app.dialogue.size();
+            for (int f = 0; f < 90; ++f) { // (three seconds of real frames, Options up)
+                app.lastTicks = app.clock.ticksNS() - 33'333'333;
+                drawFrame(app, false);
+                if (f % 10 == 0) key(SDLK_X, true, true);
+            }
+            const bool still = app.dialogueSerial == serial && app.dialoguePage == page && app.dialogue.size() == pages;
+            key(SDLK_X, false, false);
+            const bool ok = heldBefore && opened && droppedOnOpen && keptDropped && still;
+            problems += !ok;
+            std::printf("options over a held skip: held %s, Options %s, let go %s, repeat ignored %s, talk kept %s\n",
+                        heldBefore ? "yes" : "NO", opened ? "yes" : "NO", droppedOnOpen ? "yes" : "NO",
+                        keptDropped ? "yes" : "NO", still ? "yes" : "NO");
+            app.optionsOpen = false;
+            app.runner.stop();
+            app.dialogue.clear();
+        }
+    }
     app.trackerArmed = false;
     std::printf("viewer input cancellation: %d problems\n", problems);
     return problems;
