@@ -137,9 +137,12 @@ static cr::SetupGame crSetupGame() {
     return setup;
 }
 
-// The desktop log file (from CR3-U: its Windows build is a GUI app with no console, so a start that
-// goes wrong left nothing to read): SDL's log teed into chaosrings.log in the profile folder, the
-// previous start's kept as chaosrings.prev.log - not on the phones, not for captures, tests, exports
+// The log file (from CR3-U: its Windows build is a GUI app with no console, so a start that goes
+// wrong left nothing to read): SDL's log teed into chaosrings.log in the profile folder, the
+// previous start's kept as chaosrings.prev.log - not for captures, tests, exports. The phones' go in
+// the game folder: iOS's app Documents (the Files app, USB), Android's Android/data/<package>/files/
+// (a file manager, USB) - logcat needs a computer and adb, so a start that showed nothing (CR1-U
+// #10's black screen) left the player no log to send
 namespace logfile {
 SDL_LogOutputFunction chained = nullptr;
 void* chainedData = nullptr;
@@ -156,14 +159,11 @@ void output(void* userdata, int category, SDL_LogPriority priority, const char* 
     std::fflush(file);
 }
 void start(int argc, char** argv) {
-#if defined(SDL_PLATFORM_ANDROID)
-    (void)argc, (void)argv;
-#else // (iOS's too: into the app's Documents - the game folder, seen in the Files app and over USB - no console there)
     if (file) return; // (a start run again - after the setup, Look again -: the same log)
     for (int i = 1; i < argc; ++i)
         for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
             if (SDL_strcmp(argv[i], f) == 0) return;
-#ifdef SDL_PLATFORM_IOS
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
     const std::vector<std::string> g = cr::gameFolders();
     const std::string dir = g.empty() ? cr::saveDir() : g.front();
 #else
@@ -177,7 +177,6 @@ void start(int argc, char** argv) {
     if (!file) return;
     SDL_GetLogOutputFunction(&chained, &chainedData);
     SDL_SetLogOutputFunction(output, nullptr);
-#endif
 }
 } // namespace logfile
 
