@@ -1178,7 +1178,10 @@ std::vector<OptRow> optionRows(App& app, int page) {
                 else app.androidNone = !app.androidNone, app.androidNote.clear(), saveMix(app);
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
+            // (none over the Vita copy as the game: the Vita copy has its own lossless textures, music and voices -
+            // the Android copy is read over iOS data alone; CR1-U #10)
             rows.back().hint = app.androidOnly ? trf("Running from the Android release alone: {0}", {app.android.path()})
+                               : app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
                                : !app.androidNote.empty() ? app.androidNote
                                : addOnPick ? tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and "
                                                 "the art only it has; Left / Right: on or off")

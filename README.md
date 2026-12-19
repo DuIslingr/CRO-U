@@ -327,7 +327,8 @@ that alone, without a window, printing `progress <0-1> <text>` lines (exit code 
 ## Reporting a problem
 
 Open an [issue](https://github.com/DuIslingr/CRO-U/issues) and say what you did, what you expected and what happened. Attach
-`chaosrings.log` from your [user folder](#where-things-are-stored), say where in the game it happened and, if you can, add a
+`chaosrings.log` from your [user folder](#where-things-are-stored) (on iOS it is in the app's folder in the Files app; on
+Android in the game folder, `Android/data/local.preservation.chaosringsomega/files/`), say where in the game it happened and, if you can, add a
 save from just before it (`data.dat`). Mention which copy of the game you use, your system, GPU and driver.
 
 **Never attach game files** or your copy of the game.
