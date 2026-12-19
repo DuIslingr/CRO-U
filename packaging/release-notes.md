@@ -19,6 +19,8 @@ ones you're most likely to notice.
   still quits straight away, and a controller's × never quits.
 - **Options > Vita Assets / Android Assets** can be turned on and off with Left / Right, and show the
   folder in use instead of "None (next start)".
+- **Android writes a log file**, `chaosrings.log`, in the game folder
+  (`Android/data/local.preservation.chaosringsomega/files/`), to attach to a report.
 
 ## Fixed
 

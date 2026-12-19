@@ -193,6 +193,8 @@ Fixes without a link came with the review ([#22](https://github.com/DuIslingr/CR
 
 Fixes without a link came with the review ([#22](https://github.com/DuIslingr/CRO-U/pull/22)).
 
+- Android wrote no log file, only the system log, which needs a computer to read. `chaosrings.log` is now written to the game folder, `Android/data/local.preservation.chaosringsomega/files/`, and the log records the screen size the GPU was given ([#36](https://github.com/DuIslingr/CRO-U/pull/36)).
+- With the Vita copy as the game, Options' Android Assets row is off, but its hint still offered Left / Right. It now says the game runs from the Vita copy alone ([#36](https://github.com/DuIslingr/CRO-U/pull/36)).
 - The APK named no icon, so launchers showed Android's robot. It now has the port's own icon, adaptive with a themed layer on Android 13+. ([#28](https://github.com/DuIslingr/CRO-U/pull/28))
 - Options' Vita / Android Assets rows did nothing on Enter on Android, which has no folder dialog, and their hint didn't say where to put the files. Enter now turns the add-on on and off, and the hint names the game folder's `vita/` and `android/`. ([#25](https://github.com/DuIslingr/CRO-U/pull/25))
 - APKs unpacked from a dropped `.apks` / `.xapk` were called `base.apk`, so another port's in a shared `android/` could replace CRO-U's. They are now named after the package. ([#25](https://github.com/DuIslingr/CRO-U/pull/25))
