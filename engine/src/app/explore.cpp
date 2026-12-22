@@ -9399,6 +9399,12 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
             for (int f = 0; f < frames; ++f) stepBattle(app);
             std::printf("battle view %s: popup timers %d %d\n", v.c_str(), b.popups[0].timer, b.popups[1].timer);
         }
+        if (v.rfind("breakpop", 0) == 0) { // breakpop<gauge>@n: a side has just taken the Break, the badge's label n frames into its pop
+            const size_t at = v.find('@');
+            b.rules.breakGauge = b.gaugeShown = SDL_atoi(v.c_str() + 8);
+            b.breakPop = 5.0f - 4.0f / 7.0f * float(at == std::string::npos ? 0 : SDL_atoi(v.c_str() + at + 1));
+            std::printf("battle view %s: gauge %d, pop %.2f\n", v.c_str(), b.gaugeShown, b.breakPop);
+        }
         if (v.rfind("break@", 0) == 0) { // break@n: the Break effect (btlbreak_effect_prc), its n-th frame
             startBreakFx(app);
             for (int f = 0, n = SDL_atoi(v.c_str() + 6); f < n; ++f) stepBreakFx(app);

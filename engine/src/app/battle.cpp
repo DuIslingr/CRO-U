@@ -4140,8 +4140,11 @@ void drawBattleHud(App& app, float W, float H) {
         else m.piece(t[0], t[1], t[2], t[3], 32, 32, a, 1, 0x14 / 255.f, 0x23 / 255.f);
     }
     if (g != 0 && b.breakPop > 1.0f) { // the label pops in large: tex2d_add_sca at (32 (s - 1), 10 (s - 1)), x s about its centre, opaque
+        // - the label's own piece, (192 / 256, 120, 64, 64) in menu units (__menub_mainPut 14612-14619). Its HD branch's
+        // (384 / 512, 240, 128, 128) (14625-14630, with the place doubled) are the 2x sheet's pixels; read as menu units they
+        // took the item icons' corner at (768 / 1024, 480) - the bug CR1-U #25 found there
         const float s = b.breakPop, sz = 64 * s, cx = 32 + (s - 1) * 32, cy = 32 + (s - 1) * 10;
-        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 512 : 384, 240, 128, 128, 1);
+        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 256 : 192, 120, 64, 64, 1);
     } else
         m.piece(0, 0, g == 0 ? 320 : g < 0 ? 256 : 192, 120, 64, 64, a);
     m.setOffset(0, 0);

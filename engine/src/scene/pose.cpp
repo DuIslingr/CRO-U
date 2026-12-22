@@ -102,6 +102,26 @@ void slerp(const float a[4], const float in[4], float t, float out[4]) {
     for (int i = 0; i < 4; ++i) out[i] = wa * a[i] + wb * b[i];
 }
 
+// A rotation track's turn at `time`, as three columns. Between two whole frames (drawn faster than the game's 20 a second)
+// the two frames' turns are blended as turns - slerped the short way round -, not angle by angle: one turn is two Euler
+// triples ((x, y, z) and (x + 1/2, 1/2 - y, z + 1/2) turns for XYZ), and a keyed motion can go from one to the other
+// between two frames; halfway between their angles is neither frame's turn (a head or a hand flicking round for a
+// moment - found in CR1-U, its #24; the original poses whole frames alone and never shows these moments)
+bool rotationAt(const Track& tr, float time, float loopStart, float loopEnd, float cols[3][3]) {
+    if (tr.comps != 3 || tr.type < 5 || tr.type > 10) return false;
+    float a[4], b[4], frac = 0;
+    const int n = sampleTrackFrames(tr, time, loopStart, loopEnd, a, b, frac);
+    if (n == 0) return false;
+    euler(tr.type, a, cols);
+    if (n == 1) return true;
+    float next[3][3], p[4], q[4], r[4];
+    euler(tr.type, b, next);
+    toQuat(cols, p), toQuat(next, q);
+    slerp(p, q, frac, r); // (the nearer of q and -q)
+    fromQuat(r, cols);
+    return true;
+}
+
 } // namespace
 
 // Segments past the skeleton's nodes that key nothing (c111's warp crystal: 13 segments for 12
@@ -151,12 +171,13 @@ void computeLocalPoses(const Skeleton& skel, const Action* action, float time, s
         std::memcpy(p.s, node.scale, sizeof p.s);
         if (animate && i < action->segments.size()) {
             for (const Track& tr : action->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    rotationAt(tr, time, loopStart, loopEnd, p.cols);
+                    continue;
+                }
                 float v[4];
-                const bool evaluated = loopEnd > loopStart ? evaluateTrackLooped(tr, time, loopStart, loopEnd, v)
-                                                             : evaluateTrack(tr, time, v);
-                if (tr.comps != 3 || !evaluated) continue;
+                if (tr.comps != 3 || !evaluateTrackLooped(tr, time, loopStart, loopEnd, v)) continue;
                 if (tr.type == 1) std::memcpy(p.t, v, sizeof p.t);
-                else if (tr.type >= 5 && tr.type <= 10) euler(tr.type, v, p.cols);
                 else if (tr.type == 11) std::memcpy(p.s, v, sizeof p.s);
             }
         }
@@ -190,24 +211,23 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                 continue;
             used[a] = true;
             for (const Track& tr : act->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    float cols[3][3], qa[4];
+                    if (!rotationAt(tr, times[a], loopStarts[a], loopEnds[a], cols)) continue;
+                    toQuat(cols, qa);
+                    if (k == 0) std::memcpy(q, qa, sizeof q);
+                    else slerp(q, qa, weights[a], q);
+                    anyR = true;
+                    continue;
+                }
                 float v[4];
-                const bool evaluated = loopEnds[a] > loopStarts[a]
-                                           ? evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)
-                                           : evaluateTrack(tr, times[a], v);
-                if (tr.comps != 3 || !evaluated) continue;
+                if (tr.comps != 3 || !evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)) continue;
                 if (tr.type == 1) {
                     for (int c = 0; c < 3; ++c) t[c] += weights[a] * v[c];
                     anyT = true;
                 } else if (tr.type == 11) {
                     for (int c = 0; c < 3; ++c) s[c] += weights[a] * v[c];
                     anyS = scaled[a] = true;
-                } else if (tr.type >= 5 && tr.type <= 10) {
-                    float cols[3][3], qa[4];
-                    euler(tr.type, v, cols);
-                    toQuat(cols, qa);
-                    if (k == 0) std::memcpy(q, qa, sizeof q);
-                    else slerp(q, qa, weights[a], q);
-                    anyR = true;
                 }
             }
             ++k;
