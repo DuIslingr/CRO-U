@@ -122,9 +122,9 @@ msgstr "Archiv wählen"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Den entschlüsselten Export der Vita-Spielstände als .zip, .7z oder .rar wählen. Vorhandene Spielstände werden gesichert."
+"Den entschlüsselten Export der Vita/iOS-Spielstände als .zip, .7z oder .rar wählen. Vorhandene Spielstände werden gesichert."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,13 +132,13 @@ msgstr "Ordner wählen"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Den entschlüsselten Export der Vita-Spielstände wählen. Vorhandene Spielstände werden gesichert."
+"Den entschlüsselten Export der Vita/iOS-Spielstände wählen. Vorhandene Spielstände werden gesichert."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vita-Saves importieren"
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOS-Saves importieren"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -590,9 +590,9 @@ msgstr "MetalFX stammt von Apple: nur unter macOS"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Ein Import von Vita-Spielständen wurde unterbrochen und konnte nur teilweise abgeschlossen werden: Einige Spielstände sind die importierten, die anderen noch die bisherigen. Das Spiel versucht beim nächsten Start, ihn abzuschließen."
+"Ein Import von Vita/iOS-Spielständen wurde unterbrochen und konnte nur teilweise abgeschlossen werden: Einige Spielstände sind die importierten, die anderen noch die bisherigen. Das Spiel versucht beim nächsten Start, ihn abzuschließen."
 
 #: src/main.cpp
 msgid ""

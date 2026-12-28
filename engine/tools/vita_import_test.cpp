@@ -324,7 +324,7 @@ int main(int argc, char **argv) {
                            large = root / "large.zip", many = root / "many.zip";
             pack(none, {{"PCSG00499/notes.txt", "not a save"}});
             ui.prepareArchivePick(utf8(none));
-            check(ui.state == Session::Result && ui.message.find("No Vita saves") != std::string::npos, "Archive without saves");
+            check(ui.state == Session::Result && ui.message.find("No Vita or iOS saves") != std::string::npos, "Archive without saves");
             pack(none, {{"PCSG00497/SAVEDATA0001.bin", "another game's"}});
             ui.prepareArchivePick(utf8(none));
             check(ui.state == Session::Result && ui.message.find("SAVEDATA0011") != std::string::npos, "Archive without this game's saves");
@@ -356,7 +356,70 @@ int main(int argc, char **argv) {
             check(leftovers(profile) == 0, "Refused archive import folder left behind");
             std::cout << "archive: saves only, flat, 7z, prepared, folder removed, refusals passed\n";
         }
+        { // iOS saves packed together: CR1's and Omega's data.dat, one name, each found by its own game
+            const fs::path zipped = root / "ios.zip", profile = root / "ios-archive-profile";
+            const Bytes plain = encoded(json, false);
+            fs::create_directory(profile);
+            saveBinary(root / "packed-cr1", first);
+            saveBinary(root / "packed-omega", omega);
+            pack(zipped, {{"saves/CR1/data.dat", content(root / "packed-cr1")},
+                          {"saves/Omega/data.dat", content(root / "packed-omega")},
+                          {"__MACOSX/saves/CR3/._data002.bin", "not a save"},
+                          {"saves/CR3/data002.bin", std::string(plain.begin() + 4, plain.end())}});
+            check(prepareArchive(zipped.u8string(), profile.u8string(), "cr1").slots == 1, "iOS CR1 save from an archive");
+            check(prepareArchive(zipped.u8string(), profile.u8string(), "omega").slots == 2, "iOS Omega save from an archive");
+            check(prepareArchive(zipped.u8string(), profile.u8string(), "cr3").files.count("save2.txt") == 1, "iOS CR3 save from an archive");
+            rejects([&] { prepareArchive(zipped.u8string(), profile.u8string(), "cr2"); });
+            check(leftovers(profile) == 0, "iOS archive import folder left behind");
+            std::cout << "archive: iOS saves passed\n";
+        }
 #endif
+        { // iOS saves: the Vita's records under the apps' own names, CR3's the text alone - in the parent of several games' folders
+            const fs::path ios = root / "ios", docs = ios / "CR1 backup" / "Documents";
+            fs::create_directories(docs);
+            for (const char *name : {"Omega", "CR2", "CR3"})
+                fs::create_directory(ios / name);
+            Bytes later = first, dante = omega;
+            put(later, 4, 40);
+            saveBinary(docs / "data.dat", first);
+            saveBinary(docs / "cont.dat", later);
+            // (Omega's record 2, the scenario in play's Dante - 6 -, starts at 32: 78 is 46 levels' growth, not 58 - what the port adds back)
+            const size_t record = 0x4a4 + 2 * 0x4c;
+            put(dante, record + 0x48, 78, 2);
+            put(dante, record + 0xc, 480);
+            for (size_t stat : {0x16, 0x1c, 0x20, 0x24, 0x28})
+                put(dante, record + stat, 50, 2);
+            saveBinary(ios / "Omega" / "data.dat", dante);
+            saveBinary(ios / "CR2" / "system.dat", sys);
+            saveBinary(ios / "CR2" / "game.dat", second);
+            const Bytes plain = encoded(json, false);
+            write(ios / "CR3" / "data002.bin", std::string(plain.begin() + 4, plain.end()));
+            for (const fs::path &from : {ios, ios / "CR1 backup", docs}) {
+                const Plan p = prepare(from.u8string(), "cr1");
+                check(p.slots == 1 && p.warnings.empty() &&
+                          unstamped(p.files.at("save1.dat")) == unstamped(prepare(root.u8string(), "cr1").files.at("save1.dat")),
+                      "iOS CR1 manual save");
+                check(p.files.at("resume.dat").find("play 144195.165") != std::string::npos, "iOS CR1 suspend save");
+            }
+            const std::string dantes = prepare(ios.u8string(), "omega").files.at("save1.dat");
+            const size_t at = dantes.find("\nparty 6 78 ");
+            check(at != std::string::npos && dantes.substr(at, dantes.find('\n', at + 1) - at + 1).find(" 20 4 4 4 4 4\n") != std::string::npos,
+                  "Omega's growth counted from the record's start level");
+            const Plan two = prepare(ios.u8string(), "cr2"), vitaTwo = prepare(root.u8string(), "cr2");
+            check(two.files.size() == vitaTwo.files.size(), "iOS CR2 files");
+            for (const auto &[name, data] : two.files)
+                check(unstamped(data) == unstamped(vitaTwo.files.at(name)), "iOS CR2 save");
+            const Plan three = prepare(ios.u8string(), "cr3");
+            check(three.slots == 1 && !three.files.count("save1.txt") && three.files.at("ios-slot2.json") == json &&
+                      three.files.at("save2.txt") == prepare(root.u8string(), "cr3").files.at("save1.txt"),
+                  "iOS CR3's data002.bin is slot 2");
+            rejects([&] { prepare((ios / "Omega").u8string(), "cr1"); }); // (its data.dat another game's)
+            rejects([&] { prepare((ios / "CR2").u8string(), "cr3"); });
+            fs::create_directory(ios / "CR2 older");
+            fs::copy_file(ios / "CR2" / "game.dat", ios / "CR2 older" / "game.dat");
+            rejects([&] { prepare(ios.u8string(), "cr2"); }); // (which of the two isn't known)
+            std::cout << "iOS: the four games' saves, their folders, another game's and two of one refused passed\n";
+        }
         // A destination conflict fails before the commit and preserves existing saves.
         const fs::path dest = root / "rollback";
         fs::create_directory(dest);

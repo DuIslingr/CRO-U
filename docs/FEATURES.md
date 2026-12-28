@@ -11,7 +11,7 @@ graphics option back to the original's look.
 - A first-start setup puts your copy in place: an `.ipa`, the APK and OBB (or `.xapk` / `.apks`), a Vita folder or a
   NoNpDrm dump (decrypted on the spot), on desktops and phones.
 - Portable by default: your settings, saves and log in `user/` beside the game.
-- Vita save import (**Options > Game > Import Vita Saves**, on the title screen).
+- Vita and iOS save import (**Options > Game > Import Vita/iOS Saves**, on the title screen).
 - RecompLauncher support: one-step setup from the launcher (`--prepare --game=<copy>`), and everything kept in its data
   folder.
 

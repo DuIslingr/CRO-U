@@ -8,7 +8,7 @@ CRO-U is a from-scratch native port of *Chaos Rings Ω (Omega)* (Square Enix / M
 macOS, Android and iOS. It plays the game from your own copy - the iPad, Android or PlayStation Vita release - with no
 emulator, at any resolution and frame rate, with controller, keyboard, mouse and touch. On top of the original it adds
 Vulkan rendering with FSR and DLSS upscaling, faster field and battle speeds, HD texture and model replacements, fan
-translations, an interface in nine languages, Vita save import and optional cheats - the complete list is in
+translations, an interface in nine languages, Vita and iOS save import and optional cheats - the complete list is in
 [docs/FEATURES.md](docs/FEATURES.md). It runs on the engine of [CR1:U](https://github.com/DuIslingr/CR1-U), the port of
 the first game.
 
@@ -212,7 +212,7 @@ The list opens from the title screen's achievements button (or A).
 
 **Text Language:** the 3.1.0, Android and Vita copies carry eight languages; the 1.0.0 copy has Japanese and English.
 
-**Menu Language:** the port's own text - its options, the first start's setup and the Vita save import - in English,
+**Menu Language:** the port's own text - its options, the first start's setup and the Vita and iOS save import - in English,
 Japanese, French, German, Spanish, Chinese (simplified and traditional), Korean and Russian. Auto, the default, follows the
 text language.
 
@@ -266,8 +266,8 @@ Both scenarios share one save, `data.dat`, as in the original; `save1.dat` / `sa
 it once. The title screen's "resume from last saved point" uses what the end of a scene or an encounter saved, as the
 original does.
 
-**Vita saves:** on the title screen open **Options > Game > Import Vita Saves**, choose your decrypted, exported save folder
-and confirm. On Android, which can't pick folders, choose a `.zip`, `.7z` or `.rar` of that folder instead. Existing saves
+**Vita and iOS saves:** on the title screen open **Options > Game > Import Vita/iOS Saves**, choose the folder of your
+decrypted Vita saves or your iPhone / iPad saves, and confirm. On Android, which can't pick folders, choose a `.zip`, `.7z` or `.rar` of that folder instead. Existing saves
 are backed up first, and no Python is needed. Details and the optional command-line converter:
 [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 

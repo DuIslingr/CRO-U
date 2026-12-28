@@ -1120,12 +1120,12 @@ std::vector<OptRow> optionRows(App& app, int page) {
         rows.back().hint = tr("Show the control hints and status overlay. Off hides the WASD help; F3 is a shortcut.");
 #ifdef SDL_PLATFORM_ANDROID // (SDL has no folder picker there: the export packed - platform/vita_import_ui.hpp)
         const char* importPick = tr("Choose Archive");
-        const char* importHint = tr("Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up.");
+        const char* importHint = tr("Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up.");
 #else
         const char* importPick = tr("Choose Folder");
-        const char* importHint = tr("Choose your decrypted Vita save export. Existing saves will be backed up.");
+        const char* importHint = tr("Choose your decrypted Vita/iOS save export. Existing saves will be backed up.");
 #endif
-        value(tr("Import Vita Saves"), importPick, [&app](int dir) {
+        value(tr("Import Vita/iOS Saves"), importPick, [&app](int dir) {
             if (dir == 0 && app.optionsFromTitle) // (the profile's folder: an archive picked is unpacked under it)
                 app.saveImport.begin("omega", app.window, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
         });
@@ -1663,9 +1663,9 @@ void drawOptions(App& app, float, float) {
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
 #ifdef SDL_PLATFORM_ANDROID
-        const char* picking = "Choose a .zip, .7z or .rar of the folder containing your decrypted Vita saves.";
+        const char* picking = "Choose a .zip, .7z or .rar of the folder containing your decrypted Vita/iOS saves.";
 #else
-        const char* picking = "Choose the folder containing your decrypted Vita saves.";
+        const char* picking = "Choose the folder containing your decrypted Vita/iOS saves.";
 #endif
         std::string message = app.saveImport.state == vitaimport::Session::Picking ? picking : app.saveImport.message;
         std::replace(message.begin(), message.end(), '\n', ' ');
@@ -1675,7 +1675,7 @@ void drawOptions(App& app, float, float) {
             m.plate(336, 104, 0, 0, app.saveImport.focus == 0, 1, false);
             m.plate(336, 160, 1, 1, app.saveImport.focus == 1, 1, false);
         } else if (app.saveImport.state == vitaimport::Session::Result) {
-            m.plate(336, 104, -1, -1, true, 1, false, "OK");
+            m.plate(336, 160, 0, -1, true, 1, false, "OK"); // (Yes' tick, in No's place by the board)
         }
     }
     if (app.resetAsk) { // OptionPrc 9 / 10: the message board (57078, then 57079), Yes / No at (336, 104 / 160)
@@ -1850,7 +1850,7 @@ void optionsClick(App& app, float px, float py) {
     menuPointFit(app, lx, ly, mx, my);
     if (app.saveImport.active()) {
         if (app.saveImport.state == vitaimport::Session::Result) {
-            if (mx >= 336 && mx < 472 && my >= 104 && my < 144) saveImportAnswer(app, false);
+            if (mx >= 336 && mx < 472 && my >= 160 && my < 200) saveImportAnswer(app, false);
         } else if (app.saveImport.state == vitaimport::Session::Confirm && mx >= 336 && mx < 472) {
             if (my >= 104 && my < 144) saveImportAnswer(app, true);
             else if (my >= 160 && my < 200) saveImportAnswer(app, false);

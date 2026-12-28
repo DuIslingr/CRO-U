@@ -120,8 +120,8 @@ msgstr "アーカイブを選択"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
-msgstr "復号済みのVitaセーブデータのフォルダを.zip、.7z、.rarにまとめたものを選択。既存のセーブはバックアップされます"
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "復号済みのVita/iOSセーブデータのフォルダを.zip、.7z、.rarにまとめたものを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -129,12 +129,12 @@ msgstr "フォルダを選択"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "復号済みのVitaセーブデータのフォルダを選択。既存のセーブはバックアップされます"
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "復号済みのVita/iOSセーブデータのフォルダを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vitaセーブ取り込み"
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOSセーブ取り込み"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -563,9 +563,9 @@ msgstr "MetalFXはApple製のためmacOS専用です"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Vitaのセーブの取り込みが中断され、一部しか完了できませんでした。一部のセーブは取り込んだものに、残りは以前のままになっています。次回の起動時に完了を試みます。"
+"Vita/iOSのセーブの取り込みが中断され、一部しか完了できませんでした。一部のセーブは取り込んだものに、残りは以前のままになっています。次回の起動時に完了を試みます。"
 
 #: src/main.cpp
 msgid ""

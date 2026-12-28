@@ -562,7 +562,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
         const std::string told =
-            std::string(tr("An import of Vita saves was cut short and could only be partly finished: some saves are the imported "
+            std::string(tr("An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported "
                            "ones, the others are still the ones from before. The game tries to finish it at the next start.")) +
             (resumed.backup.empty() ? std::string() : "\n\n" + trf("The saves from before the import are in\n{0}", {resumed.backup}));
         if (!quiet) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings Omega", told.c_str(), nullptr);

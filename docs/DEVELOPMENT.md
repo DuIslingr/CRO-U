@@ -69,7 +69,7 @@ All four ports (CR1:U, CRO-U, CR2-U, CR3-U) find their copies the same way.
 | [`docs/ENGINE.md`](ENGINE.md) | the engine shared with CR1:U: building, tools, the viewer, systems such as achievements |
 | [`docs/FORMATS.md`](FORMATS.md) | the game's file formats |
 | [`docs/ANDROID.md`](ANDROID.md) | the Android release: what its APK holds, its screen layout |
-| [`docs/VITA_SAVES.md`](VITA_SAVES.md) | importing Vita saves |
+| [`docs/VITA_SAVES.md`](VITA_SAVES.md) | importing Vita and iOS saves |
 | [`docs/REFERENCE_VIDEO_CHECKS.md`](REFERENCE_VIDEO_CHECKS.md) | what was checked against recordings of the original |
 | `engine/` | the C++17 / SDL3 engine and `crtool` |
 | `tools/` | analysis and extraction tools; they work on your own copy |

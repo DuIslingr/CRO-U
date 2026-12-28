@@ -122,9 +122,9 @@ msgstr "Choisir une archive"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Choisir l'export déchiffré des sauvegardes Vita en .zip, .7z ou .rar. Les sauvegardes existantes seront mises de côté."
+"Choisir l'export déchiffré des sauvegardes Vita/iOS en .zip, .7z ou .rar. Les sauvegardes existantes seront mises de côté."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,13 +132,13 @@ msgstr "Parcourir"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Choisir l'export déchiffré des sauvegardes Vita. Les sauvegardes existantes seront mises de côté."
+"Choisir l'export déchiffré des sauvegardes Vita/iOS. Les sauvegardes existantes seront mises de côté."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Importer sauv. Vita"
+msgid "Import Vita/iOS Saves"
+msgstr "Importer sauv. Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -587,9 +587,9 @@ msgstr "MetalFX est d'Apple : macOS uniquement"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Une importation de sauvegardes Vita a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
+"Une importation de sauvegardes Vita/iOS a été interrompue et n'a pu être terminée qu'en partie : certaines sauvegardes sont celles importées, les autres sont toujours les anciennes. Le jeu tentera de la terminer au prochain démarrage."
 
 #: src/main.cpp
 msgid ""

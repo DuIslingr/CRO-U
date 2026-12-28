@@ -122,9 +122,9 @@ msgstr "Выбрать архив"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose a .zip, .7z or .rar of your decrypted Vita save export. Existing saves will be backed up."
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Выберите .zip, .7z или .rar с расшифрованными сохранениями Vita. Для существующих сохранений будет создана резервная копия."
+"Выберите .zip, .7z или .rar с расшифрованными сохранениями Vita/iOS. Для существующих сохранений будет создана резервная копия."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -132,13 +132,13 @@ msgstr "Выбрать папку"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Выберите папку с расшифрованными сохранениями Vita. Для существующих сохранений будет создана резервная копия."
+"Выберите папку с расшифрованными сохранениями Vita/iOS. Для существующих сохранений будет создана резервная копия."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Импорт сохранений Vita"
+msgid "Import Vita/iOS Saves"
+msgstr "Импорт сохранений Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -590,9 +590,9 @@ msgstr "MetalFX — технология Apple, только для macOS"
 
 #: src/main.cpp
 msgid ""
-"An import of Vita saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
+"An import of Vita/iOS saves was cut short and could only be partly finished: some saves are the imported ones, the others are still the ones from before. The game tries to finish it at the next start."
 msgstr ""
-"Импорт сохранений Vita был прерван и завершён лишь частично: часть сохранений уже импортирована, остальные остались прежними. Игра попробует завершить его при следующем запуске."
+"Импорт сохранений Vita/iOS был прерван и завершён лишь частично: часть сохранений уже импортирована, остальные остались прежними. Игра попробует завершить его при следующем запуске."
 
 #: src/main.cpp
 msgid ""
