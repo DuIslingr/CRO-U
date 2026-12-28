@@ -223,8 +223,8 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
     } else if (!label.empty()) { // our labels: the game's font, centred on the face
         // (13, smaller to fit the face's 84: a long value - a fan translation's name - inside its button, #19)
         const float wide = textWidth(label, 13), size = wide > 84 ? std::max(8.0f, std::floor(13.0f * 84 / wide)) : 13.0f;
-        // light like the game's words; dark on the cyan cursor face
-        textCentred(label, x + 56 - textWidth(label, size) / 2, y + 20, highlight, alpha, size);
+        // light like the game's words, under the cursor too: the cyan tint leaves the dark face dark
+        textCentred(label, x + 56 - textWidth(label, size) / 2, y + 20, false, alpha, size);
     }
 }
 

@@ -1597,7 +1597,7 @@ void drawOptions(App& app, float, float) {
         const OptRow& row = rows[size_t(i)];
         const float y = optRowY(i - app.optionsScroll), mid = y + 12;
         const bool cursor = app.optionsRow == i;
-        const float dim = row.enabled ? a : a * 0.45f;
+        const float dim = row.enabled ? a : a * 0.85f; // (greyed, still readable)
         // (the cursor row as the Vita shows it - white, the others 0xc8 grey (the Vita: at most 0xd2), its gauge light cyan - while the keys or a
         // pad lead; under a finger or the mouse every row alike, 3.1.0's white at 0xb3: #17)
         const bool focus = !app.pointerLast, vita = r.vitaScreen();
