@@ -85,6 +85,13 @@ jobs:
       - name: Native Vita importer tests
         run: ctest --test-dir build --output-on-failure
 
+      # (AMD's FSR 4 DLLs, MIT, and on Linux ffx-vk-linux, which maps them: in the download's fsr4/)
+      - name: FSR 4's files
+        if: runner.os != 'macOS' && !matrix.dlss
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y libssl-dev libdrm-dev; bash packaging/fsr4.sh linux fsr4-files
+          else bash packaging/fsr4.sh windows fsr4-files; fi
       - name: Package (Linux)
         if: runner.os == 'Linux' && !matrix.dlss
         run: |
@@ -101,6 +108,7 @@ jobs:
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum -c -
           chmod +x linuxdeploy
           mkdir -p AppDir && cp recomplauncher.json AppDir/  # (RecompLauncher reads it at the AppImage's root)
+          mkdir -p AppDir/usr/bin/fsr4 && cp fsr4-files/* AppDir/usr/bin/fsr4/  # (the game looks beside the program too)
           ./linuxdeploy --appdir AppDir -e build/chaosrings -d packaging/linux/chaosringsomega.desktop -i packaging/linux/chaosringsomega.png --exclude-library "libvulkan.so*" --output appimage  # (the loader: the system's, with its drivers)
           # (an AppImage runs on the oldest supported LTS too: nothing in it may need a newer glibc than 22.04's 2.35)
           need=$(find AppDir/usr -type f \( -name '*.so*' -o -path '*/bin/*' \) -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
@@ -151,6 +159,7 @@ jobs:
           cp recomplauncher.json dist/  # (RecompLauncher's, at the top of each download)
           n="${{ github.event.repository.name }}"
           cp -R packaging/folders/. dist/  # (the game folder's ios/, android/, vita/, textures/: each with what goes in it)
+          if [ -d fsr4-files ]; then cp fsr4-files/* dist/fsr4/; fi  # (Linux, Windows)
           # (the bundled libraries' licence texts, which THIRD_PARTY.md names: MIT / ISC / GPL ask for them with the binaries)
           mkdir -p dist/licenses
           for f in libatrac9/LICENSE fidelityfx/LICENSE.txt hevag/COPYING faad2/COPYING; do

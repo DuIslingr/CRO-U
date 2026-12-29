@@ -129,12 +129,10 @@ option back to the original's look.
 | Sharpness | FSR's sharpening strength |
 | Text Outline | Original (the game's eight offset copies) or Fixed (one smooth outline) |
 
-**FSR 4** (Linux and Windows, AMD RX 6000 series or later): AMD only ships it as Windows DLLs that can't be bundled here.
-Put `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` from AMD's
-[FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0) (`Kits/FidelityFX/signedbin/`)
-into `fsr4/` in the game folder - its `README.txt` says where each comes from - and on Linux also `libffx_vk_linux.so` from
-[ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux), which runs AMD's DLLs natively, no Wine. `amdvkffx64.dll` from
-AMD's Windows driver package is optional. **DLSS** isn't in the downloads: NVIDIA's library is proprietary and can't ship
+**FSR 4** (AMD RX 6000 series or later) comes with the Linux and Windows downloads, in the `fsr4/` folder: AMD's own files
+from its [FSR SDK 2.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0), and on Linux
+[ffx-vk-linux](https://github.com/DuIslingr/ffx-vk-linux), which runs them natively, no Wine. `amdvkffx64.dll` from AMD's Windows
+driver package can go there too; the folder's `README.txt` says when. **DLSS** isn't in the downloads: NVIDIA's library is proprietary and can't ship
 with GPL code, but you can build it in for your own use ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 
 **Detail**
